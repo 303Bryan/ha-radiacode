@@ -23,6 +23,9 @@ entities:
       }
     hovertemplate: '%{x:.1f} keV<br>%{y} counts<extra></extra>'
 layout:
+  uirevision: radiacode-spectrum
+  dragmode: zoom
+  hovermode: closest
   height: 800
   margin:
     t: 30
@@ -30,11 +33,19 @@ layout:
     l: 70
     r: 30
   xaxis:
+    showspikes: true
+    spikemode: across
+    spikesnap: data
+    spikethickness: 1
     type: linear
     title:
       text: Energy (keV)
     autorange: true
   yaxis:
+    showspikes: true
+    spikemode: across
+    spikesnap: data
+    spikethickness: 1
     title:
       text: Counts
     rangemode: tozero

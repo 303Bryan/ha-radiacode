@@ -2,7 +2,7 @@
 import struct
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -148,6 +148,12 @@ async def test_entry_setup_unload_and_reload_reactivate_profile(runtime, monkeyp
         return coordinator
 
     monkeypatch.setattr(integration, "RadiaCodeCoordinator", coordinator_factory)
+    # No hardware Bluetooth manager is running in this storage test.
+    unsubscribe = Mock()
+    monkeypatch.setattr(
+        "custom_components.radiacode.coordinator.bluetooth.async_register_callback",
+        lambda *args: unsubscribe,
+    )
     try:
         for _ in range(2):
             assert await integration.async_setup_entry(hass, entry)
@@ -166,6 +172,7 @@ async def test_entry_setup_unload_and_reload_reactivate_profile(runtime, monkeyp
             assert await coordinator._configuration_store.async_load() is None
             assert await integration.async_unload_entry(hass, entry)
             assert coordinator._stopping
+            assert unsubscribe.call_count == len(created)
             assert entry.entry_id not in hass.data["radiacode"]
         assert created[0] is not created[1]
         assert created[0]._client is not created[1]._client

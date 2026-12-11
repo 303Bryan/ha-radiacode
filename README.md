@@ -6,7 +6,7 @@
 
 Monitor radiation, view gamma spectra, and control your Radiacode detector from Home Assistant. Connect through a local Bluetooth adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy/).
 
-- Dose rate, count rate, and accumulated dose.
+- Dose rate, count rate, and accumulated dose with [optional cpm and rem-based sensors](docs/usage.md#alternate-units).
 - Gamma spectra with ready-to-use dashboard examples.
 - Battery, temperature, and connection status.
 - Display, sound, vibration, and alarm-threshold controls.
@@ -32,6 +32,8 @@ Copy `custom_components/radiacode/` from the [latest release](https://github.com
 Dose and count readings update every five seconds by default; spectra update once per minute. Adjust these intervals through the integration's **Configure** options. Set the spectrum interval to `0` to disable automatic spectrum reads.
 
 To connect the Radiacode mobile app, turn off the **BLE Connection** switch in Home Assistant. Turn it back on when you want Home Assistant to reconnect.
+
+Check **Monitoring status** under Diagnostics to see whether Home Assistant is waiting for Bluetooth, receiving live readings, or using a recent cached sample. When a missing detector starts advertising again, Home Assistant can retry before the next scheduled poll.
 
 ## Alarm dashboard
 
@@ -73,6 +75,9 @@ cards:
           }
         hovertemplate: '%{x:.1f} keV<br>%{y} counts<extra></extra>'
     layout:
+      uirevision: radiacode-spectrum
+      dragmode: zoom
+      hovermode: closest
       height: 800
       margin:
         t: 30
@@ -80,18 +85,26 @@ cards:
         l: 70
         r: 30
       xaxis:
+        showspikes: true
+        spikemode: across
+        spikesnap: data
+        spikethickness: 1
         type: linear
         title:
           text: Energy (keV)
         autorange: true
       yaxis:
+        showspikes: true
+        spikemode: across
+        spikesnap: data
+        spikethickness: 1
         title:
           text: Counts
         rangemode: tozero
 show_icon_and_title: false
 ```
 
-[Download the view YAML](examples/spectrum-panel.yaml), or use the [card-only example](examples/spectrum-card.yaml) in an existing dashboard view.
+[Download the view YAML](examples/spectrum-panel.yaml), or use the [card-only example](examples/spectrum-card.yaml) in an existing dashboard view. Hover over the curve for crosshairs and drag a box to zoom. Update existing cards by copying the new layout into their YAML.
 
 ## Documentation and support
 
@@ -114,6 +127,7 @@ External sources supporting the current implementation, supported configurations
 - **Manufacturer documentation:** [100-series overview](https://www.radiacode.com/100-series?lang=en), [device manual](https://downloads.radiacode.com/EN/RC-10x_Device_Manual.pdf), and [technical specifications](https://radiacode.com/docs/en/100-series/device/tech-specs) — device operation, measurement behavior, and specifications.
 - **Measurement and display behavior:** [spectrum-channel documentation (PDF)](https://dl.radiacode.com/Radiacode_documentation_en.pdf), [Monitor mode](https://radiacode.com/docs/en/100-series/display-modes/monitor-mode), [Search mode](https://radiacode.com/docs/en/100-series/display-modes/search-mode), and [alarms](https://radiacode.com/docs/en/100-series/alarms/how-alarms-work/) — channel counts, averaging, display timing, and device alarm behavior.
 - **Software and firmware evidence:** [official downloads](https://www.radiacode.com/downloads) and [manufacturer changelog](https://radiacode.com/changelog). Research examined Android 1.66.03, Windows 1.16.00/1.16.01, and the supplied macOS application 1.0.17, including bundled manuals and firmware declarations. Download pages may now serve different builds.
+- **Monitoring and display design** — Radiacode’s [iOS version history, 2.0.0](https://apps.apple.com/us/app/radiacode/id6449358533) informed Bluetooth rediscovery, status readings, alternate units and spectrum interaction. The [US Nuclear Regulatory Commission glossary](https://www.nrc.gov/education-regulatory-research/glossary/full-text) defines the sievert-to-rem conversion.
 
 ### Protocol libraries and independent research
 
@@ -138,6 +152,7 @@ External sources supporting the current implementation, supported configurations
 ### Dashboards, packaging, and validation
 
 - **Spectrum dashboard:** [dbuezas/Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) and [Home Assistant Panel views](https://www.home-assistant.io/dashboards/panel/) — spectrum chart component and full-width dashboard layout.
+- **Spectrum navigation** — Plotly’s [axis settings](https://plotly.com/javascript/reference/layout/xaxis/) and [UI revision guide](https://plotly.com/javascript/uirevision/) explain the example’s crosshairs and zoom retention during data updates.
 - **HACS:** [custom repositories](https://www.hacs.xyz/docs/faq/custom_repositories/), [publishing and version requirements](https://www.hacs.xyz/docs/publish/start/#versions), [catalog inclusion requirements](https://github.com/hacs/documentation/blob/main/source/docs/publish/include.md), and [submission template](https://github.com/hacs/default/blob/master/.github/PULL_REQUEST_TEMPLATE.md) — installation and publication guidance.
 - **Release conventions:** [Python version specification](https://packaging.python.org/en/latest/specifications/version-specifiers/) and [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) — version formatting and changelog conventions.
 - **Validation tools:** [pytest](https://docs.pytest.org/en/stable/), [Home Assistant hassfest](https://github.com/home-assistant/actions/tree/master/hassfest), [HACS action](https://github.com/hacs/action), and GitHub Actions [checkout](https://github.com/actions/checkout) / [setup-python](https://github.com/actions/setup-python) — test execution, integration validation, and continuous-integration tooling.

@@ -28,13 +28,15 @@ Cross-check **Settings → Devices & services → Bluetooth → Connections**. T
 - **Measurement freshness** — dose and count remain paired from the same sample. Empty buffers, repeated device timestamps and suppressed outliers do not renew freshness; after three poll intervals (at least 60 seconds) without a new accepted sample, radiation entities become unavailable, including during a reconnect. Diagnostics distinguish measurement age from a successful Bluetooth request.
 - **Outlier suppression delay** — a dose/count rate reading more than 50× above the current baseline is held for confirmation by a subsequent measurement. Suppressed values are logged as warnings; interrupted transfers and stale readings can extend the interval before confirmation.
 - **Signal Strength while connected** — a connected BLE peripheral stops advertising, so no fresh RSSI is available during an active connection; the sensor holds the last observed value until the next advertisement.
-- **RareData update rate** — Battery, Temperature, and Accumulated Dose are updated by the device approximately once per minute, regardless of the poll interval.
+- **Status updates** — Battery, Temperature and Accumulated Dose can arrive much less often than dose and count rates. Check their [observation ages](usage.md#monitoring-status). Temperature and accumulated dose also have separate register checks on compatible firmware.
 - **Single connection** — The Radiacode can only maintain one BLE connection at a time. While this integration is connected, the Radiacode mobile app will not be able to connect to the device (and vice versa).
 
 
 ## Troubleshooting
 
 ### Sensor goes unavailable periodically
+
+Check [Monitoring status](usage.md#monitoring-status) and **BLE Connected** together. If the status stays at `waiting_for_advertisement`, confirm that the detector is powered on, within range, and disconnected from the phone app. A passive-only proxy can report a signal without offering a connection. A matching connectable advertisement can prompt an early refresh. Regular polls continue if no callback arrives. The integration leaves a manually disabled BLE Connection off.
 
 “Waiting for a connectable Bluetooth advertisement” means Home Assistant currently has no connectable discovery result for the detector. A BLE connection establishment timeout reports elapsed time and the connection deadline. After connection, the integration verifies firmware before consuming the first live buffer.
 

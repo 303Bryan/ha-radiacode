@@ -18,11 +18,42 @@ Use Home Assistant 2026.9.4 or newer with a Radiacode 1XX detector and a local B
 | Battery | % | Device battery level *(diagnostic)* |
 | Temperature | °C | Device internal temperature *(diagnostic)* |
 | Signal Strength | dBm | BLE RSSI from advertisements *(diagnostic)* |
+| Monitoring status | — | Bluetooth and measurement state, including while disconnected *(diagnostic)* |
 | SiPM Bias Voltage | mV | Detector bias voltage *(diagnostic)* |
 | MCU Temperature | °C | Processor temperature *(diagnostic, disabled by default)* |
 | MCU Vref | mV | Processor reference voltage *(diagnostic, disabled by default)* |
 
 > Device-health sensors are read once per minute and are hardware-verified on RC-103 firmware 4.14. Enable the disabled-by-default entities under the entity settings if you want them.
+
+### Monitoring status
+
+Open the detector's **Monitoring status** diagnostic sensor to check the stream. Its `last_sample_at` attribute records when HA received the last accepted pair of dose and count rates in UTC. It starts empty after a reload. A repeated packet leaves it unchanged.
+
+| State for automations | Meaning |
+|---|---|
+| `disabled` | BLE Connection is turned off or the integration is stopping |
+| `waiting_for_advertisement` | HA is waiting for a connectable Bluetooth advertisement |
+| `reconnecting` | The link is down and the integration is retrying on its normal schedule |
+| `waiting_for_measurement` | Bluetooth is connected and the first accepted pair is still pending |
+| `live` | The latest poll produced a new accepted pair |
+| `cached` | Bluetooth is connected and a recent pair remains available while awaiting new data |
+| `stale` | Bluetooth is connected but the last accepted pair has expired |
+
+While disconnected, the sensor shows the link state. Check `measurement_available` to see whether the previous reading remains usable during a brief interruption. See [connection troubleshooting](troubleshooting.md#sensor-goes-unavailable-periodically).
+
+Battery and Temperature update on their own schedules. Check `battery_age_seconds` or `temperature_age_seconds` for the age of that observation at the last update. The older `measurement_age_seconds` attribute describes the dose/count pair. Temperature keeps the last displayed value when `temperature_fresh` becomes false after 180 seconds. Repeated status records cannot postpone a scheduled temperature check.
+
+### Alternate units
+
+Under **Settings → Devices & services → Entities**, show disabled entities and filter by your detector. Enable only the additional sensors you want.
+
+| Optional sensor | Value |
+|---|---|
+| Count rate (cpm) | Current count rate in cps × 60. This is a unit conversion of the current sample, without a one-minute averaging window. |
+| Dose rate (µrem/h) | Dose rate in µSv/h × 100 |
+| Accumulated dose (µrem) | Last observed since-reset dose in µSv × 100 |
+
+Each sensor shares its source's availability, including the requirement for a new dose observation after an outage. They add no Bluetooth traffic. Temperature uses Home Assistant's unit preference. Existing entities, recorded units, alarm thresholds and the detector's display settings stay unchanged.
 
 ### Alarms
 
@@ -85,6 +116,8 @@ Open the Spectrum entity to inspect `acquired_at` and `automatic_paused`. Acquis
 Replace `sensor.radiacode_spectrum` with your device's actual Spectrum entity ID (shown in Settings → Devices & Services → Entities). Add the example as a **dashboard view**; when editing the full dashboard configuration, add it as an item under `views:` with the appropriate list indentation. The copyable view example is also available in [examples/spectrum-panel.yaml](../examples/spectrum-panel.yaml).
 
 Adjust `layout.height` to suit your screen, for example `600` or `1000`. The height belongs inside the Plotly card's `layout` section. Axis labels use `title.text` for compatibility with current Plotly versions.
+
+Hover over a point for crosshairs at its energy and count. Drag a box to magnify a region, then double-click to reset the axes. The examples set a stable `layout.uirevision` so Plotly can retain zoom during in-place updates. A full card reload can reset it. Existing dashboards need the updated YAML.
 
 For a graph within an existing dashboard view, paste [examples/spectrum-card.yaml](../examples/spectrum-card.yaml) into a **Manual card**. It uses the same height and margins without the outer panel-view settings.
 
