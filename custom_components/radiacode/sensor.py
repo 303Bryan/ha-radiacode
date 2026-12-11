@@ -131,6 +131,30 @@ SENSOR_DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
 )
 
 
+# Optional views of the existing measurements. Never change a recorder series
+# in place or write a display preference to the detector.
+ALTERNATE_UNITS = (
+    (SENSOR_COUNT_RATE, 60, SensorEntityDescription(
+        key="count_rate_cpm", translation_key="count_rate_cpm",
+        native_unit_of_measurement="cpm", state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1, icon="mdi:pulse",
+        entity_registry_enabled_default=False,
+    )),
+    (SENSOR_DOSE_RATE, 100, SensorEntityDescription(
+        key="dose_rate_urem_h", translation_key="dose_rate_urem_h",
+        native_unit_of_measurement="µrem/h", state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2, icon="mdi:radioactive",
+        entity_registry_enabled_default=False,
+    )),
+    (SENSOR_ACCUMULATED_DOSE, 100, SensorEntityDescription(
+        key="accumulated_dose_urem", translation_key="accumulated_dose_urem",
+        native_unit_of_measurement="µrem", state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2, icon="mdi:radioactive",
+        entity_registry_enabled_default=False,
+    )),
+)
+
+
 # Device-health sensors, read from VSFR registers ~once per minute.
 # Hardware-verified on RC-103 FW 4.14 (SiPM bias ~27 V, MCU temp in
 # centi-°C, Vref ~2.1 V).  A register a firmware rejects shows as Unknown.
@@ -179,6 +203,11 @@ async def async_setup_entry(
         for description in SENSOR_DESCRIPTIONS
     ]
     entities.extend(
+        RadiaCodeSensor(coordinator, entry, description, source=source, scale=scale)
+        for source, scale, description in ALTERNATE_UNITS
+    )
+    entities.append(RadiaCodeMonitoringSensor(coordinator, entry))
+    entities.extend(
         RadiaCodeHealthSensor(coordinator, entry, description)
         for description in HEALTH_SENSOR_DESCRIPTIONS
     )
@@ -197,16 +226,23 @@ class RadiaCodeSensor(CoordinatorEntity[RadiaCodeCoordinator], SensorEntity):
     """A single RadiaCode sensor entity backed by the polling coordinator."""
 
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"measurement_age_seconds"})
+    _unrecorded_attributes = frozenset({
+        "measurement_age_seconds", "battery_age_seconds", "temperature_age_seconds",
+    })
 
     def __init__(
         self,
         coordinator: RadiaCodeCoordinator,
         entry: ConfigEntry,
         description: SensorEntityDescription,
+        *,
+        source: str | None = None,
+        scale: int = 1,
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
+        self._source = source or description.key
+        self._scale = scale
         self._attr_unique_id = f"{entry.data[CONF_ADDRESS]}-{description.key}"
         self._attr_device_info = build_device_info(
             entry.data[CONF_ADDRESS],
@@ -216,22 +252,24 @@ class RadiaCodeSensor(CoordinatorEntity[RadiaCodeCoordinator], SensorEntity):
     @property
     def available(self) -> bool:
         """Hold a recent sample during brief BLE recovery, then expire it."""
-        if self.entity_description.key == SENSOR_ACCUMULATED_DOSE:
+        if self._source == SENSOR_ACCUMULATED_DOSE:
             return self.coordinator.accumulated_dose_fresh
         return self.coordinator.measurement_available
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Distinguish a cached measurement from current acquisition."""
-        if self.entity_description.key == SENSOR_ACCUMULATED_DOSE:
+        if self._source == SENSOR_ACCUMULATED_DOSE:
             return self.coordinator.accumulated_dose_status
-        freshness = self.coordinator.runtime_status["freshness"]
-        attrs = {
-            "using_cached_measurement": freshness["using_cached_measurement"],
-            "measurement_age_seconds": freshness["age_seconds"],
-        }
-        if self.entity_description.key in (SENSOR_DOSE_RATE, SENSOR_COUNT_RATE):
-            attrs.update(self.coordinator.radiation_quality(self.entity_description.key))
+        attrs = self.coordinator.measurement_attributes
+        if self._source in (SENSOR_DOSE_RATE, SENSOR_COUNT_RATE):
+            attrs.update(self.coordinator.radiation_quality(self._source))
+        elif self._source == SENSOR_BATTERY:
+            attrs["battery_age_seconds"] = self.coordinator.battery_age_seconds
+        elif self._source == SENSOR_TEMPERATURE:
+            status = self.coordinator.detector_temperature_status
+            attrs["temperature_age_seconds"] = status["temperature_age_seconds"]
+            attrs["temperature_fresh"] = status["status"] is not None
         return attrs
 
     @property
@@ -240,7 +278,44 @@ class RadiaCodeSensor(CoordinatorEntity[RadiaCodeCoordinator], SensorEntity):
         if self.coordinator.data is None:
             return None
         data: RadiaCodeData = self.coordinator.data.sensors
-        return getattr(data, self.entity_description.key, None)
+        value = getattr(data, self._source, None)
+        return value if value is None or self._scale == 1 else value * self._scale
+
+
+class RadiaCodeMonitoringSensor(CoordinatorEntity[RadiaCodeCoordinator], SensorEntity):
+    """Always show why monitoring is paused, even before the first sample."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "monitoring_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:bluetooth-connect"
+    _attr_options = [
+        "disabled", "waiting_for_advertisement", "reconnecting",
+        "waiting_for_measurement", "live", "cached", "stale",
+    ]
+    _unrecorded_attributes = frozenset({"last_sample_at"})
+
+    def __init__(self, coordinator: RadiaCodeCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        address = entry.data[CONF_ADDRESS]
+        self._attr_unique_id = f"{address}-monitoring_status"
+        self._attr_device_info = build_device_info(address, entry.data.get(CONF_NAME, address))
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.monitoring_status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "last_sample_at": self.coordinator.last_sample_at,
+            "measurement_available": self.coordinator.measurement_available,
+        }
 
 
 class RadiaCodeHealthSensor(RadiaCodeSensor):

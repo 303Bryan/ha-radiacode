@@ -85,6 +85,8 @@ async def async_get_config_entry_diagnostics(
             ),
         },
         "connection": {
+            "monitoring_status": coordinator.monitoring_status,
+            "last_sample_at": coordinator.last_sample_at,
             "ble_connected": coordinator.is_ble_connected,
             "user_disconnected": coordinator.user_disconnected,
             "connection_count": coordinator.connection_count,

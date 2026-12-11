@@ -57,6 +57,7 @@ import logging
 import math
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -176,6 +177,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
         # Since-reset dose records can be tens of minutes apart. Keep their
         # actual observation age and require continuity of the live stream.
         self._last_battery: Optional[float] = None
+        self._battery_observed: Optional[float] = None
         self._last_accumulated_dose: Optional[float] = None
         # Independent non-resettable counter; never merge with since-reset dose.
         self._last_dose_counter: Optional[float] = None
@@ -200,6 +202,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
         self._last_count_rate_error: Optional[float] = None
         self._last_real_time_flags: Optional[int] = None
         self._last_fresh_monotonic: Optional[float] = None
+        self._last_sample_at: Optional[str] = None
         self._last_measurement_connection = 0
         self._live_connection_since: Optional[float] = None
         # Raw/database offsets can lead the live stream. A fallback must not
@@ -270,6 +273,9 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
         self._stopping = False
         self._primary_idle = asyncio.Event()
         self._primary_idle.set()
+        self._waiting_for_advertisement = True
+        self._cancel_discovery: Callable[[], None] | None = None
+        self._discovery_task: asyncio.Task | None = None
         self._optional_errors: dict[str, str] = {}
         self._phase_history: deque[dict] = deque(maxlen=_PHASE_HISTORY_LIMIT)
         self._last_spectrum_attempt: Optional[float] = None
@@ -289,6 +295,66 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
     def is_ble_connected(self) -> bool:
         """True when the BLE link to the device is currently active."""
         return self._client.is_connected
+
+    @property
+    def monitoring_status(self) -> str:
+        """Describe the primary stream even when HA marks a refresh failed."""
+        if self._user_disconnected or self._stopping:
+            return "disabled"
+        if not self.is_ble_connected:
+            return "waiting_for_advertisement" if self._waiting_for_advertisement else "reconnecting"
+        if not self.measurement_available:
+            return "waiting_for_measurement" if self._last_sample_at is None else "stale"
+        if self._using_cached_measurement or not self.last_update_success:
+            return "cached"
+        return "live"
+
+    @property
+    def last_sample_at(self) -> str | None:
+        """UTC receipt of the most recent accepted pair, including during outages."""
+        return self._last_sample_at
+
+    def async_start_discovery(self) -> None:
+        """Observe HA's existing scanner, independently of the RSSI entity."""
+        if self._cancel_discovery is not None or self._stopping:
+            return
+        try:
+            self._cancel_discovery = bluetooth.async_register_callback(
+                self.hass,
+                self._async_advertisement,
+                bluetooth.BluetoothCallbackMatcher(address=self._address, connectable=True),
+                bluetooth.BluetoothScanningMode.PASSIVE,
+            )
+        except RuntimeError:
+            # A missing Bluetooth manager must not strand a forwarded entry.
+            _LOGGER.debug("Bluetooth discovery unavailable, retaining scheduled polling")
+
+    def _async_advertisement(
+        self, info: bluetooth.BluetoothServiceInfoBleak, change: bluetooth.BluetoothChange
+    ) -> None:
+        """Wake a missing detector once, without retrying a failed connect in a loop."""
+        if info.address != self._address or not info.connectable:
+            return
+        if self._discovery_task is not None and not self._discovery_task.done():
+            return
+        if not self._can_refresh_on_discovery():
+            return
+        self._discovery_task = self.hass.async_create_background_task(
+            self._async_refresh_on_discovery(), "Radiacode discovery", eager_start=False
+        )
+
+    def _can_refresh_on_discovery(self) -> bool:
+        """Keep the scheduled retry cadence after a failed connection attempt."""
+        return (
+            not self._stopping and not self._user_disconnected
+            and not self.is_ble_connected and self._primary_idle.is_set()
+            and (self._waiting_for_advertisement or self.last_update_success)
+        )
+
+    async def _async_refresh_on_discovery(self) -> None:
+        """Recheck after scheduling, then use the normal serialized refresh."""
+        if self._can_refresh_on_discovery():
+            await self.async_request_refresh()
 
     @property
     def controls_available(self) -> bool:
@@ -395,6 +461,20 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
     def _status_fresh(self, observed: Optional[float]) -> bool:
         age = self._age(observed)
         return not self._stopping and not self._user_disconnected and age is not None and age < _STATUS_FRESHNESS
+
+    @property
+    def battery_age_seconds(self) -> float | None:
+        """Elapsed time since a battery record, independent of live rates."""
+        return self._age(self._battery_observed)
+
+    @property
+    def measurement_attributes(self) -> dict:
+        """Small entity payload without building full diagnostic histories."""
+        return {
+            "using_cached_measurement": self._last_fresh_monotonic is not None
+            and (self._using_cached_measurement or not self.last_update_success),
+            "measurement_age_seconds": self._age(self._last_fresh_monotonic),
+        }
 
     @property
     def detector_temperature_status(self) -> dict:
@@ -533,14 +613,14 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
     @property
     def runtime_status(self) -> dict:
         """Bounded polling/maintenance diagnostics, without histogram copies."""
-        age = self._age(self._last_fresh_monotonic)
+        attrs = self.measurement_attributes
+        age = attrs["measurement_age_seconds"]
         return {
             "freshness": {
                 "age_seconds": age,
                 "grace_seconds": self._freshness_grace,
                 "fresh": age is not None and age < self._freshness_grace,
-                "using_cached_measurement": self._last_fresh_monotonic is not None
-                and (self._using_cached_measurement or not self.last_update_success),
+                "using_cached_measurement": attrs["using_cached_measurement"],
                 "measurement_time": self._last_measurement_time.isoformat()
                 if self._last_measurement_time is not None else None,
                 "measurement_type": self._last_measurement_type,
@@ -557,6 +637,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                 "recent_samples": list(self._sample_history),
             },
             "temperature_status": self.detector_temperature_status,
+            "battery_age_seconds": self.battery_age_seconds,
             "accumulated_dose": self.accumulated_dose_status,
             "device_events": list(self._device_events),
             "bluetooth": {
@@ -597,6 +678,12 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
         the device is released for other BLE clients (e.g. the mobile app).
         """
         self._stopping = True
+        if self._cancel_discovery is not None:
+            self._cancel_discovery()
+            self._cancel_discovery = None
+        if self._discovery_task is not None and not self._discovery_task.done():
+            self._discovery_task.cancel()
+            await asyncio.gather(self._discovery_task, return_exceptions=True)
         self._cancel_measurement_expiry()
         self._schedule_status_expiry()
         await super().async_shutdown()
@@ -630,6 +717,9 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
         which will re-establish the BLE connection on the next poll cycle.
         """
         self._user_disconnected = False
+        self._using_cached_measurement = self._last_fresh_monotonic is not None
+        self._waiting_for_advertisement = True
+        self.async_update_listeners()
         # OFF cancels expiry. ON restores only the remaining lifetime of an
         # existing sample, so a failed reconnect cannot strand it as available.
         self._schedule_measurement_expiry()
@@ -683,16 +773,19 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
     async def _async_update_data(self) -> RadiaCodeCoordinatorData:
         """Publish radiation promptly; slow reads run in one managed task."""
         poll_start = time.monotonic()
+        previous_status = self.monitoring_status
         phase_error = None
         self._primary_idle.clear()
         try:
             self._check_user_disconnected("before radiation poll")
+            self._waiting_for_advertisement = False
             ble_device = None
             if not self._client.is_connected:
                 ble_device = bluetooth.async_ble_device_from_address(
                     self.hass, self._address, connectable=True
                 )
                 if ble_device is None:
+                    self._waiting_for_advertisement = True
                     raise UpdateFailed(_WAIT_ADVERTISEMENT)
 
             data = await self._poll_with_retry(ble_device)
@@ -709,18 +802,24 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                 "measurement_type": data.measurement_type,
                 "measurement_flags": data.measurement_flags,
             }
-            if data.battery is not None:
-                self._last_battery = data.battery
+            # Battery, temperature and dose share one RareData timestamp.
+            # Offsets are anchored anew when the BLE connection is initialized.
+            if self._rare_connection != self._connection_count:
+                self._rare_record_time = None
+                self._rare_connection = self._connection_count
+            rare_time = data.accumulated_dose_time or data.temperature_time
+            new_rare = rare_time is not None and (
+                self._rare_record_time is None or rare_time > self._rare_record_time
+            )
+            if new_rare:
+                self._rare_record_time = rare_time
+                if data.battery is not None and 0 <= data.battery <= 100:
+                    self._last_battery = data.battery
+                    self._battery_observed = now
             if data.accumulated_dose is not None:
                 if data.accumulated_dose_time is None and self._dose_observed is None:
                     self._last_accumulated_dose = data.accumulated_dose
-                if self._rare_connection != self._connection_count:
-                    self._rare_record_time = None
-                    self._rare_connection = self._connection_count
-                if data.accumulated_dose_time is not None and (
-                    self._rare_record_time is None or data.accumulated_dose_time > self._rare_record_time
-                ):
-                    self._rare_record_time = data.accumulated_dose_time
+                if data.accumulated_dose_time is not None and new_rare:
                     self._last_accumulated_dose = data.accumulated_dose
                     self._dose_observed = now
                     self._dose_source = "rare_data"
@@ -728,7 +827,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                     self._schedule_status_expiry()
             if data.dose_counter is not None:
                 self._last_dose_counter = data.dose_counter
-            if data.temperature is not None:
+            if data.temperature is not None and (new_rare or rare_time is None):
                 self._accept_temperature(data.temperature)
                 self._next_temperature_read = now + _TEMPERATURE_INTERVAL
             for event in data.data_buf_status.get("device_events", []):
@@ -806,6 +905,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                     self._last_real_time_flags = data.real_time_flags
                     self._last_measurement_connection = self._connection_count
                     self._last_fresh_monotonic = now
+                    self._last_sample_at = self._last_data_buf_status["received_at"]
                     self._schedule_measurement_expiry()
 
             self._last_sample_rejection = rejection
@@ -867,6 +967,10 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
             self._last_error = str(err)
             self._using_cached_measurement = self._last_fresh_monotonic is not None
             phase_error = self._last_error
+            # HA skips listener updates on consecutive failures. Publish a
+            # changed link state even before the first accepted measurement.
+            if not self.last_update_success and self.monitoring_status != previous_status:
+                self.async_update_listeners()
             raise
         finally:
             self._last_poll_duration = time.monotonic() - poll_start
@@ -1095,6 +1199,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                 self.data,
                 sensors=replace(
                     self.data.sensors, temperature=self._last_temperature,
+                    battery=self._last_battery,
                     accumulated_dose=self._last_accumulated_dose
                 ),
                 settings=self._last_settings,
@@ -1187,6 +1292,8 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                 self._optional_errors.pop("register_directory", None)
                 self._last_settings = RadiaCodeSettings()
                 self._last_diagnostics = RadiaCodeDiagnostics()
+                self._last_battery = None
+                self._battery_observed = None
                 self._last_temperature = None
                 self._temperature_observed = None
                 self._dose_observed = None
@@ -1390,6 +1497,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
             self.hass, self._address, connectable=True
         )
         if ble_device is None:
+            self._waiting_for_advertisement = True
             self._last_error = f"{_WAIT_ADVERTISEMENT} before retry"
             raise UpdateFailed(self._last_error)
 

@@ -83,10 +83,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     _async_register_services(hass)
 
-    # Polling starts automatically when the first entity subscribes to
-    # coordinator updates (via CoordinatorEntity.async_added_to_hass).
-    # The first poll runs after update_interval, which is when the BLE
-    # connection will be established.
+    # Register after forwarding. HA can replay a cached advertisement
+    # synchronously, and setup must never wait for a Bluetooth connection.
+    coordinator.async_start_discovery()
 
     return True
 

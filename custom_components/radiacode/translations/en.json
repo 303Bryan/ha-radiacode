@@ -35,6 +35,31 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "monitoring_status": {
+        "name": "Monitoring status",
+        "state": {
+          "disabled": "Bluetooth disabled",
+          "waiting_for_advertisement": "Waiting for Bluetooth advertisement",
+          "reconnecting": "Reconnecting",
+          "waiting_for_measurement": "Waiting for first measurement",
+          "live": "Live",
+          "cached": "Using cached readings",
+          "stale": "Readings expired"
+        }
+      },
+      "count_rate_cpm": {
+        "name": "Count rate (cpm)"
+      },
+      "dose_rate_urem_h": {
+        "name": "Dose rate (µrem/h)"
+      },
+      "accumulated_dose_urem": {
+        "name": "Accumulated dose (µrem)"
+      }
+    }
+  },
   "services": {
     "get_spectrum": {
       "name": "Get spectrum",
