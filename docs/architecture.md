@@ -22,6 +22,10 @@ Radiacode is a local-polling Home Assistant custom integration. All runtime file
 
 Setup forwards platforms without waiting for a device connection. Entities can start unavailable; coordinator polling begins when entities subscribe. This prevents an unreachable detector or proxy from delaying Home Assistant startup.
 
+After platform setup, each coordinator subscribes to connectable advertisements for its address through HA's passive Bluetooth callback. The callback can receive cached discovery information immediately. It schedules one background refresh through HA's debouncer, rechecking link, user, polling and shutdown state before requesting it. An unsuccessful connection attempt falls back to scheduled polling. An unsuccessful device lookup allows another advertisement to wake the coordinator. Shutdown removes the listener and cancels outstanding discovery work. This path is independent of the Signal Strength entity.
+
+Monitoring status uses link state first, then the accepted pair's existing availability deadline. The UTC receipt time advances only on acceptance. A switch between failure states explicitly notifies listeners because HA can suppress consecutive failed refreshes. Optional unit sensors reuse the original measurement, quality and availability rules. Entity attribute reads avoid constructing full diagnostic histories.
+
 The BLE connection **stays open between polls**. Use Home Assistant's Bluetooth device lookup and the Bleak retry connector so local adapters and ESPHome proxies remain supported. Do not replace this with a separate scanner or a Linux-only transport.
 
 Commands share a serialized transport. Responses must have complete valid framing; bytes from a failed or retired connection must not become the next command's reply. Ordinary commands have a ten-second response deadline. Bulk responses have up to thirty seconds once packets arrive, and a two-second packet stall fails the transfer. Connection establishment has its own thirty-second deadline; initialization, a coordinator retry, and cleanup have separate bounds. These are not one total polling deadline.
@@ -39,6 +43,8 @@ Advancing RareData defers a fallback individual dose-register read for 60 second
 A reading more than 50× above baseline is held for confirmation. Changing this policy, unit conversions, or sample selection requires targeted regression coverage and field evidence.
 
 Calculated quality and alarm states are Home Assistant interpretations. Opaque device flags/events must not be labeled as acknowledged, latched, or silenced alarms without protocol evidence. Controls use link/settings availability independently from live radiation freshness.
+
+Battery, detector temperature and since-reset dose share a RareData timestamp. The coordinator checks for advancing records on each connection and only accepts percentages in the 0–100 range. Replayed records cannot overwrite battery or defer the independent temperature read. Battery age and temperature age use monotonic observation times. Firmware/build changes clear the cached health values.
 
 ## Optional work and spectra
 
