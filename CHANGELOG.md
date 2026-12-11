@@ -19,6 +19,18 @@ New releases use [calendar versioning](docs/release-versioning.md) (`YYYY.MM.N`)
 
 ---
 
+## [2026.12.1b1] — 2026-12-11
+
+- **Bluetooth rediscovery.** Home Assistant can retry early when a missing detector advertises again. Normal polling continues as a fallback. Turning off BLE Connection still releases the detector for the mobile app.
+- **Monitoring status.** See when HA is waiting for a connection or first measurement, reconnecting, using cached readings, live, stale or disabled. The diagnostic sensor includes the last accepted sample time.
+- **Battery and temperature.** Replayed status packets can no longer replace newer battery readings or postpone temperature checks. Both sensors show the age of their own observations.
+- **Optional units.** Enable Count rate (cpm), Dose rate (µrem/h) or Accumulated dose (µrem) in the entity settings. These are local conversions. The original sensors, history, thresholds and device settings stay unchanged.
+- **Spectrum dashboards.** The updated [panel](https://github.com/303Bryan/ha-radiacode/blob/v2026.12.1b1/examples/spectrum-panel.yaml) and [card](https://github.com/303Bryan/ha-radiacode/blob/v2026.12.1b1/examples/spectrum-card.yaml) add crosshairs and retain zoom during in-place Plotly updates. Copy the YAML to update an existing dashboard.
+
+**Beta testing.** Requires Home Assistant 2026.9.4 or newer. Physical detector and proxy testing is pending. Incomplete spectrum transfers remain possible. Firmware support and spectrum retry timing are unchanged.
+
+---
+
 ## [2026.11.2] — 2026-11-07
 
 - **Accumulated dose and alarms.** Accumulated Dose and its alarm keep the last total reported by the detector while live dose-rate and count-rate readings continue. After a live-reading outage, both wait for a new dose observation.
