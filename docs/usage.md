@@ -27,7 +27,7 @@ Use Home Assistant 2026.9.4 or newer with a Radiacode 1XX detector and a local B
 
 ### Monitoring status
 
-Open the detector's **Monitoring status** diagnostic sensor to check the stream. Its `last_sample_at` attribute records when HA received the last accepted pair of dose and count rates in UTC. It starts empty after a reload. A repeated packet leaves it unchanged.
+Open **Monitoring status** under Diagnostics to check Bluetooth and the measurement stream together. For an automation that runs on each new reading, watch for changes to `last_sample_at` while the status is `live`. The status can stay `live` across many readings. To check the Bluetooth link alone, use the `ble_connected` attribute.
 
 | State for automations | Meaning |
 |---|---|
@@ -39,7 +39,20 @@ Open the detector's **Monitoring status** diagnostic sensor to check the stream.
 | `cached` | Bluetooth is connected and a recent pair remains available while awaiting new data |
 | `stale` | Bluetooth is connected but the last accepted pair has expired |
 
-While disconnected, the sensor shows the link state. Check `measurement_available` to see whether the previous reading remains usable during a brief interruption. See [connection troubleshooting](troubleshooting.md#sensor-goes-unavailable-periodically).
+Expand the attributes for more detail.
+
+| Attribute | What it tells you |
+|---|---|
+| `ble_connected` | Whether the physical link is up, even while waiting for the first measurement or using cached readings |
+| `measurement_available` | Whether the dose and count pair is still usable, including during a brief reconnect |
+| `last_sample_at` | When HA received the last accepted pair in UTC. It starts empty after a reload. Repeated packets leave it unchanged. |
+| `active_connection_source_name`, `active_connection_source` | Name and identifier of the active adapter or proxy, when available. Both clear on disconnect. |
+| `connection_route_id`, `connection_source_evidence` | A session-specific route number and how the [active proxy](troubleshooting.md#identify-the-connected-proxy) was identified |
+| `connection_count` | Successful Bluetooth connections since the integration loaded |
+| `last_poll_duration` | Duration of the most recent completed poll in seconds. Appears after the first poll. |
+| `last_error` | Problem reported by the latest primary poll, if any. A fresh pair clears it. |
+
+For example, `ble_connected` can be true while the status is `stale`. During a brief reconnect, `ble_connected` can be false while `measurement_available` is still true. See [connection troubleshooting](troubleshooting.md#sensor-goes-unavailable-periodically).
 
 Battery and Temperature update on their own schedules. Check `battery_age_seconds` or `temperature_age_seconds` for the age of that observation at the last update. The older `measurement_age_seconds` attribute describes the dose/count pair. Temperature keeps the last displayed value when `temperature_fresh` becomes false after 180 seconds. Repeated status records cannot postpone a scheduled temperature check.
 
@@ -131,7 +144,9 @@ Firmware layout selection and private configuration caching are automatic. Exact
 
 | Entity | Description |
 |--------|-------------|
-| BLE Connected | True while the BLE link is active; exposes `last_error`, `connection_count`, and `last_poll_duration` attributes *(diagnostic)* |
+| BLE Connected | Optional link-only diagnostic for existing dashboards and automations. Its on/off state matches `ble_connected` on [Monitoring status](#monitoring-status). |
+
+Home Assistant preserves the entity ID and enabled setting on upgrade. If nothing depends on **BLE Connected**, you can disable it in the entity settings. For new devices it starts disabled. To enable it, show disabled entities under **Settings → Devices & services → Entities**. The **BLE Connection** switch remains available for releasing the detector to the mobile app.
 
 > **Note:** Dose Rate and Count Rate update on every poll (default every 5 s, configurable). Battery, Temperature, and Accumulated Dose arrive in periodic device status records and are cached between updates. Sparse accumulated-dose records use the bounded register fallback described above. The independent Dose Counter updates much less often at background radiation levels and is cached separately. It remains Unknown on firmware without a recognized counter schema.
 

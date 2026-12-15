@@ -18,7 +18,7 @@ For the best results with BT proxies:
 
 ## Identify the connected proxy
 
-Open the detector's **BLE Connected** entity and expand its attributes. `active_connection_source_name` and `active_connection_source` describe the confirmed connected scanner/backend. `connection_source_evidence` explains the observation; unknown means the installed backend did not expose a supported route field. These live attributes clear on disconnect. The transport section in diagnostics retains the last established route as historical evidence.
+Open the detector's [Monitoring status](usage.md#monitoring-status) under Diagnostics and expand its attributes. `active_connection_source_name` and `active_connection_source` identify the connected adapter or proxy. Check `connection_source_evidence` to see how Home Assistant identified it. An unknown source means the Bluetooth backend did not expose the route. The name, source and route ID clear on disconnect. The transport section in downloaded diagnostics retains the last established route.
 
 Cross-check **Settings → Devices & services → Bluetooth → Connections**. The strongest advertisement and the connection request are discovery evidence, not proof of the proxy HA ultimately selected. A numeric `connection_route_id` identifies a route only within this integration session; it is not a permanent proxy identity.
 
@@ -36,7 +36,7 @@ Cross-check **Settings → Devices & services → Bluetooth → Connections**. T
 
 ### Sensor goes unavailable periodically
 
-Check [Monitoring status](usage.md#monitoring-status) and **BLE Connected** together. If the status stays at `waiting_for_advertisement`, confirm that the detector is powered on, within range, and disconnected from the phone app. A passive-only proxy can report a signal without offering a connection. A matching connectable advertisement can prompt an early refresh. Regular polls continue if no callback arrives. The integration leaves a manually disabled BLE Connection off.
+Check `ble_connected`, `last_sample_at` and `last_error` on [Monitoring status](usage.md#monitoring-status). If the status stays at `waiting_for_advertisement`, confirm that the detector is powered on, within range, and disconnected from the phone app. A passive-only proxy can report a signal without offering a connection. A matching connectable advertisement can prompt an early refresh. Regular polls continue if no callback arrives. The integration leaves a manually disabled BLE Connection off.
 
 “Waiting for a connectable Bluetooth advertisement” means Home Assistant currently has no connectable discovery result for the detector. A BLE connection establishment timeout reports elapsed time and the connection deadline. After connection, the integration verifies firmware before consuming the first live buffer.
 

@@ -33,7 +33,9 @@ Dose and count readings update every five seconds by default; spectra update onc
 
 To connect the Radiacode mobile app, turn off the **BLE Connection** switch in Home Assistant. Turn it back on when you want Home Assistant to reconnect.
 
-Check **Monitoring status** under Diagnostics to see whether Home Assistant is waiting for Bluetooth, receiving live readings, or using a recent cached sample. When a missing detector starts advertising again, Home Assistant can retry before the next scheduled poll.
+Open [**Monitoring status**](docs/usage.md#monitoring-status) under Diagnostics to check the Bluetooth link, active adapter or proxy, and last accepted reading together. A connected detector can still be waiting for a new measurement. When a missing detector starts advertising again, Home Assistant can retry before the next scheduled poll.
+
+Upgrades preserve **BLE Connected** for existing automations. New devices leave this optional binary sensor disabled by default.
 
 ## Alarm dashboard
 
