@@ -19,6 +19,16 @@ New releases use [calendar versioning](docs/release-versioning.md) (`YYYY.MM.N`)
 
 ---
 
+## [2026.12.1b2] — 2026-12-15
+
+- **Monitoring status** now shows the Bluetooth link, active adapter or proxy when known, connection count, last accepted measurement, measurement availability, poll duration and any current polling error together. The `ble_connected` attribute can be true while readings are cached or expired.
+- **BLE Connected** keeps its existing entity ID and enabled setting on upgrade. New devices leave this optional binary sensor disabled. If no dashboard or automation uses it, you can disable it after upgrading. The **BLE Connection** switch still releases the detector to the mobile app.
+- **Reconnect diagnostics** update after repeated failed polls, even when the status stays the same. A disconnected link clears the live adapter or proxy details.
+
+**Beta testing.** Requires Home Assistant 2026.9.4 or newer. This update keeps Beta 1's measurement timing, units, firmware support and spectrum behavior. Physical testing of Beta 2 is pending.
+
+---
+
 ## [2026.12.1b1] — 2026-12-11
 
 - **Bluetooth rediscovery.** Home Assistant can retry early when a missing detector advertises again. Normal polling continues as a fallback. Turning off BLE Connection still releases the detector for the mobile app.

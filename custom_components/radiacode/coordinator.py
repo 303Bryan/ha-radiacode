@@ -656,8 +656,16 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
 
     @property
     def bluetooth_connection_attributes(self) -> dict:
-        """Expose confirmed live routing separately from discovery metadata."""
-        return self._client.connection_route
+        """Share live routing and poll diagnostics with both status entities."""
+        attrs = {
+            "connection_count": self.connection_count,
+            **self._client.connection_route,
+        }
+        if self.last_error is not None:
+            attrs["last_error"] = self.last_error
+        if self.last_poll_duration is not None:
+            attrs["last_poll_duration"] = round(self.last_poll_duration, 3)
+        return attrs
 
     @property
     def transport_status(self) -> dict:
@@ -773,7 +781,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
     async def _async_update_data(self) -> RadiaCodeCoordinatorData:
         """Publish radiation promptly; slow reads run in one managed task."""
         poll_start = time.monotonic()
-        previous_status = self.monitoring_status
+        notify_failure = False
         phase_error = None
         self._primary_idle.clear()
         try:
@@ -967,15 +975,15 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
             self._last_error = str(err)
             self._using_cached_measurement = self._last_fresh_monotonic is not None
             phase_error = self._last_error
-            # HA skips listener updates on consecutive failures. Publish a
-            # changed link state even before the first accepted measurement.
-            if not self.last_update_success and self.monitoring_status != previous_status:
-                self.async_update_listeners()
+            # HA skips consecutive failures, even when the route or error changes.
+            notify_failure = not self.last_update_success
             raise
         finally:
             self._last_poll_duration = time.monotonic() - poll_start
             self._record_phase("radiation", poll_start, phase_error)
             self._primary_idle.set()
+            if notify_failure and not self._stopping and not self._user_disconnected:
+                self.async_update_listeners()
 
     def _schedule_maintenance(self) -> None:
         """Start at most one task, after the current radiation poll returns."""
@@ -1525,7 +1533,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
             await self._client.disconnect()
             if isinstance(retry_err, RadiaCodeInitError):
                 # Surface the failing init step so the user can see it on
-                # the BLE Connected sensor without enabling debug logs.
+                # Monitoring status without enabling debug logs.
                 self._last_error = (
                     f"RadiaCode init step '{retry_err.step}' failed for "
                     f"{self._address}: {retry_err.__cause__}"
