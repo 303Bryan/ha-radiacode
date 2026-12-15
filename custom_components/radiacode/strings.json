@@ -47,6 +47,18 @@
           "live": "Live",
           "cached": "Using cached readings",
           "stale": "Readings expired"
+        },
+        "state_attributes": {
+          "ble_connected": { "name": "BLE connected" },
+          "measurement_available": { "name": "Measurement available" },
+          "last_sample_at": { "name": "Last accepted measurement (UTC)" },
+          "active_connection_source_name": { "name": "Active Bluetooth adapter or proxy" },
+          "active_connection_source": { "name": "Bluetooth source ID" },
+          "connection_source_evidence": { "name": "Bluetooth source evidence" },
+          "connection_route_id": { "name": "Route ID" },
+          "connection_count": { "name": "Successful connections" },
+          "last_poll_duration": { "name": "Last poll duration (seconds)" },
+          "last_error": { "name": "Last polling error" }
         }
       },
       "count_rate_cpm": {

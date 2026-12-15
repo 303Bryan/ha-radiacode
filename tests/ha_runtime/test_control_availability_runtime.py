@@ -22,7 +22,9 @@ from custom_components.radiacode.coordinator import RadiaCodeCoordinator
 from custom_components.radiacode.number import NUMBER_DESCRIPTIONS, RadiaCodeNumber
 from custom_components.radiacode.radiacode_ble.protocol import RadiaCodeData, RadiaCodeSettings
 from custom_components.radiacode.select import SELECT_DESCRIPTIONS, RadiaCodeSelect
-from custom_components.radiacode.sensor import SENSOR_DESCRIPTIONS, RadiaCodeSensor
+from custom_components.radiacode.sensor import (
+    SENSOR_DESCRIPTIONS, RadiaCodeMonitoringSensor, RadiaCodeSensor,
+)
 from custom_components.radiacode.switch import (
     SWITCH_DESCRIPTIONS,
     RadiaCodeConnectionSwitch,
@@ -76,12 +78,14 @@ async def control_runtime(tmp_path):
         "spectrum_reset": RadiaCodeButton(coordinator, entry, BUTTON_DESCRIPTIONS[1]),
         "connection": RadiaCodeConnectionSwitch(coordinator, entry),
         "connectivity": RadiaCodeConnectivitySensor(coordinator, entry),
+        "monitoring": RadiaCodeMonitoringSensor(coordinator, entry),
         "dose": RadiaCodeSensor(coordinator, entry, SENSOR_DESCRIPTIONS[0]),
     }
     domains = {
         "number": "number", "select": "select", "switch": "switch",
         "dose_reset": "button", "spectrum_reset": "button",
         "connection": "switch", "dose": "sensor", "connectivity": "binary_sensor",
+        "monitoring": "sensor",
     }
     platforms = {
         domain: EntityPlatform(
@@ -244,6 +248,14 @@ async def test_connected_proxy_attributes_publish_and_clear(control_runtime):
     assert state.state == "on"
     assert state.attributes["active_connection_source_name"] == "Selected proxy"
     assert state.attributes["connection_route_id"] == 1
+    monitoring = entities["monitoring"]
+    status = hass.states.get(monitoring.entity_id)
+    assert status.state == "live"
+    assert status.attributes["ble_connected"] is True
+    assert status.attributes["measurement_available"] is True
+    for key in (*client.connection_route, "connection_count", "last_poll_duration"):
+        assert status.attributes[key] == state.attributes[key]
+    assert "last_error" not in status.attributes
     # The transport clears its live route on disconnect; publication must also.
     client.is_connected = False
     client.connection_route = {"active_connection_source": None,
@@ -254,3 +266,10 @@ async def test_connected_proxy_attributes_publish_and_clear(control_runtime):
     state = hass.states.get(entity.entity_id)
     assert state.state == "off"
     assert state.attributes["active_connection_source_name"] is None
+    offline = hass.states.get(monitoring.entity_id)
+    assert offline.state == "reconnecting"
+    assert offline.attributes["ble_connected"] is False
+    assert offline.attributes["measurement_available"] is True
+    assert offline.attributes["last_sample_at"] == status.attributes["last_sample_at"]
+    for key, value in client.connection_route.items():
+        assert offline.attributes[key] == state.attributes[key] == value

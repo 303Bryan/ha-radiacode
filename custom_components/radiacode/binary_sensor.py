@@ -9,7 +9,7 @@ No Alarm / L1 Alarm / L2 Alarm states) as of 1.1.0.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -58,6 +58,8 @@ class RadiaCodeConnectivitySensor(
     _attr_name = "BLE Connected"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # Keep existing registry entries and automations. New devices use Monitoring status.
+    _attr_entity_registry_enabled_default = False
 
     def __init__(
         self,
@@ -84,14 +86,4 @@ class RadiaCodeConnectivitySensor(
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose connection diagnostics as entity attributes."""
-        attrs: dict[str, Any] = {
-            "connection_count": self.coordinator.connection_count,
-            **self.coordinator.bluetooth_connection_attributes,
-        }
-        last_err = self.coordinator.last_error
-        if last_err is not None:
-            attrs["last_error"] = last_err
-        poll_dur = self.coordinator.last_poll_duration
-        if poll_dur is not None:
-            attrs["last_poll_duration"] = round(poll_dur, 3)
-        return attrs
+        return self.coordinator.bluetooth_connection_attributes

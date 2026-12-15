@@ -294,7 +294,11 @@ class RadiaCodeMonitoringSensor(CoordinatorEntity[RadiaCodeCoordinator], SensorE
         "disabled", "waiting_for_advertisement", "reconnecting",
         "waiting_for_measurement", "live", "cached", "stale",
     ]
-    _unrecorded_attributes = frozenset({"last_sample_at"})
+    # Keep high-frequency timing and identifying details out of recorder history.
+    _unrecorded_attributes = frozenset({
+        "last_sample_at", "last_poll_duration", "last_error",
+        "active_connection_source", "active_connection_source_name",
+    })
 
     def __init__(self, coordinator: RadiaCodeCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
@@ -313,6 +317,8 @@ class RadiaCodeMonitoringSensor(CoordinatorEntity[RadiaCodeCoordinator], SensorE
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
+            "ble_connected": self.coordinator.is_ble_connected,
+            **self.coordinator.bluetooth_connection_attributes,
             "last_sample_at": self.coordinator.last_sample_at,
             "measurement_available": self.coordinator.measurement_available,
         }

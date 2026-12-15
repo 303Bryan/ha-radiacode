@@ -1,6 +1,7 @@
 """Real Home Assistant scheduler and state writes with controlled BLE input."""
 
 import asyncio
+import logging
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -12,7 +13,10 @@ pytest.importorskip("homeassistant")
 pytest_asyncio = pytest.importorskip("pytest_asyncio")
 
 from homeassistant.components import bluetooth
-from custom_components.radiacode import sensor
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity_platform import EntityPlatform
+
+from custom_components.radiacode import binary_sensor, sensor
 from test_coordinator_runtime import runtime  # noqa: F401
 
 
@@ -20,6 +24,7 @@ from test_coordinator_runtime import runtime  # noqa: F401
 async def monitoring(runtime):
     hass, coordinator, client, dose, _ = runtime
     coordinator._schedule_maintenance = lambda: None
+    client.connection_route = {}
     hass.data["radiacode"] = {coordinator.config_entry.entry_id: coordinator}
     created = []
     await sensor.async_setup_entry(hass, coordinator.config_entry, created.extend)
@@ -38,6 +43,56 @@ async def monitoring(runtime):
     finally:
         for entity in entities.values():
             await entity.async_remove(force_remove=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("previous", ["new", "enabled", "disabled"])
+async def test_ble_connected_registry_defaults_and_upgrades(runtime, monkeypatch, previous):
+    """Let HA register the legacy sensor, including with a user-assigned entity ID."""
+    hass, c, client, _, _ = runtime
+    entry = c.config_entry
+    hass.data["radiacode"] = {entry.entry_id: c}
+    client.connection_route = {}
+    # Resolve the fixture's config entry without starting or saving an integration.
+    monkeypatch.setattr(
+        hass.config_entries, "async_get_entry",
+        lambda entry_id: entry if entry_id == entry.entry_id else None,
+    )
+    registry = er.async_get(hass)
+    uid = f"{c.address}-connectivity"
+    disabled_by = er.RegistryEntryDisabler
+    if previous != "new":
+        registry.async_get_or_create(
+            "binary_sensor", "radiacode", uid, config_entry=entry,
+            suggested_object_id="custom_link",
+            disabled_by=disabled_by.USER if previous == "disabled" else None,
+        )
+
+    platform = EntityPlatform(
+        hass=hass, logger=logging.getLogger(__name__), domain="binary_sensor",
+        platform_name="radiacode", platform=None,
+        scan_interval=timedelta(seconds=30), entity_namespace=None,
+    )
+    platform.config_entry = entry
+    created = []
+    await binary_sensor.async_setup_entry(hass, entry, created.extend)
+    try:
+        await platform.async_add_entities(created)
+        entity_id = registry.async_get_entity_id("binary_sensor", "radiacode", uid)
+        assert entity_id is not None
+        if previous != "new":
+            assert entity_id == "binary_sensor.custom_link"
+        expected = {"new": disabled_by.INTEGRATION, "enabled": None, "disabled": disabled_by.USER}
+        assert registry.async_get(entity_id).disabled_by == expected[previous]
+        if previous == "enabled":
+            assert hass.states.get(entity_id).state == "on"
+            client.is_connected = False
+            c.async_update_listeners()
+            assert hass.states.get(entity_id).state == "off"
+        else:
+            assert hass.states.get(entity_id) is None
+    finally:
+        await platform.async_reset()
 
 
 @pytest.mark.asyncio
@@ -62,7 +117,10 @@ async def test_discovery_is_optional_and_unregisters_once(runtime, monkeypatch):
 @pytest.mark.asyncio
 async def test_advertisement_recovers_while_waiting_for_first_sample(monitoring, monkeypatch):
     hass, c, client, entities = monitoring
+    assert entities["monitoring_status"].entity_registry_enabled_default
     status = entities["monitoring_status"].entity_id
+    assert "last_poll_duration" not in hass.states.get(status).attributes
+    assert "last_error" not in hass.states.get(status).attributes
     client.is_connected = False
     lookup = Mock(return_value=None)
     monkeypatch.setattr(bluetooth, "async_ble_device_from_address", lookup)
@@ -75,6 +133,9 @@ async def test_advertisement_recovers_while_waiting_for_first_sample(monitoring,
     await c.async_refresh()
     assert hass.states.get(status).state == "waiting_for_advertisement"
     assert hass.states.get(status).attributes["last_sample_at"] is None
+    assert hass.states.get(status).attributes["ble_connected"] is False
+    assert hass.states.get(status).attributes["last_error"] == c.last_error
+    assert hass.states.get(status).attributes["connection_count"] == 0
     for address, connectable in [("other", True), (c.address, False)]:
         callback(SimpleNamespace(address=address, connectable=connectable), None)
     assert c._discovery_task is None
@@ -87,6 +148,8 @@ async def test_advertisement_recovers_while_waiting_for_first_sample(monitoring,
     sample = client.get_data.return_value
     client.get_data.return_value = replace(sample, dose_rate=None, count_rate=None)
     info = SimpleNamespace(address=c.address, connectable=True)
+    # A consecutive failure must publish the newly completed poll's duration.
+    c._last_poll_duration = 1234.0
     for _ in range(20):
         callback(info, bluetooth.BluetoothChange.ADVERTISEMENT)
     await asyncio.wait_for(c._discovery_task, timeout=1)
@@ -94,9 +157,20 @@ async def test_advertisement_recovers_while_waiting_for_first_sample(monitoring,
     client.get_data.assert_awaited_once()
     assert not c.last_update_success
     assert hass.states.get(status).state == "waiting_for_measurement"
+    attrs = hass.states.get(status).attributes
+    assert attrs["ble_connected"] is True
+    assert attrs["measurement_available"] is False
+    assert attrs["connection_count"] == 1
+    assert attrs["last_error"] == "Waiting for a fresh radiation measurement"
+    assert attrs["last_poll_duration"] == round(c.last_poll_duration, 3)
+    # HA skips consecutive failures, including a new route in the same state.
+    client.connection_route = {"active_connection_source_name": "New proxy"}
+    await c.async_refresh()
+    assert hass.states.get(status).attributes["active_connection_source_name"] == "New proxy"
     client.get_data.return_value = sample
     await c.async_refresh()
     assert hass.states.get(status).state == "live"
+    assert "last_error" not in hass.states.get(status).attributes
     last_sample = hass.states.get(status).attributes["last_sample_at"]
     assert last_sample.endswith("+00:00")
     completed = c._discovery_task
@@ -104,14 +178,25 @@ async def test_advertisement_recovers_while_waiting_for_first_sample(monitoring,
     assert c._discovery_task is completed
     await c.async_refresh()
     assert hass.states.get(status).state == "cached"
+    assert hass.states.get(status).attributes["ble_connected"] is True
+    assert hass.states.get(status).attributes["measurement_available"] is True
     assert hass.states.get(status).attributes["last_sample_at"] == last_sample
     c._last_fresh_monotonic -= c._freshness_grace
     c._cancel_measurement_expiry()
     c._expire_measurement()
     assert hass.states.get(status).state == "stale"
+    assert hass.states.get(status).attributes["ble_connected"] is True
     assert hass.states.get(status).attributes["measurement_available"] is False
+
+    async def disconnect():
+        client.is_connected = False
+        client.connection_route = {"active_connection_source_name": None}
+
+    client.disconnect.side_effect = disconnect
     await c.async_user_disconnect()
     assert hass.states.get(status).state == "disabled"
+    assert hass.states.get(status).attributes["ble_connected"] is False
+    assert hass.states.get(status).attributes["active_connection_source_name"] is None
     assert hass.states.get(status).attributes["last_sample_at"] == last_sample
 
 
