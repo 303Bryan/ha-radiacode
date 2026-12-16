@@ -93,7 +93,9 @@ On the proxy, look for notification-forwarding failures, dropped BLE events, TCP
 
 From the device page, click the three-dot menu → **Download diagnostics** to get a JSON dump of connection statistics, the latest sensor/settings snapshot, device-health readings, and the device's self-describing **SFR register directory** — a listing of every register the firmware supports with its address, size, type, and signedness (Bluetooth address and device name are redacted).
 
-The download also includes bounded transport history, maintenance status, measurement freshness and spectrum attempt/success ages. Device and proxy identifiers are redacted. Full research, primary references and hardware acceptance criteria are in [protocol and stability research](protocol-and-stability-research.md).
+The download also includes bounded transport history, maintenance status, measurement freshness and spectrum attempt/success ages. Starting with 2026.12.2, downloads hide free-text errors that may contain device addresses or proxy names. Failed phase names, durations and transfer statistics remain available. For the full polling error, check **Monitoring status** locally. Review any file before sharing it, especially downloads from earlier versions and raw debug logs.
+
+Full research, primary references and hardware acceptance criteria are in [protocol and stability research](protocol-and-stability-research.md).
 
 `runtime.data_buf` also includes decoded record types, encountered record groups (`record_group_counts`, keyed by `eid:gid`, including known skipped groups), decoder stopping reason and offset, valid/invalid measurement candidates and their timestamp ranges, and the last 20 sample decisions with UTC receipt times. `runtime.freshness.last_sample_rejection` distinguishes absent pairs/timestamps, repeated or regressed timestamps, and outlier suppression. A successful Bluetooth command can still produce no fresh measurement; these fields explain that distinction without a raw packet capture.
 

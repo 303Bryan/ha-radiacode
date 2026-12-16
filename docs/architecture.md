@@ -9,7 +9,8 @@ Radiacode is a local-polling Home Assistant custom integration. All runtime file
 | Module | Responsibility |
 | --- | --- |
 | `config_flow.py` | Bluetooth discovery, manual address normalization, duplicate prevention, and polling/write-mode options |
-| `__init__.py` | Config-entry lifecycle, platform forwarding, registry migrations, private-cache removal, and spectrum action registration |
+| `__init__.py` | Integration setup, config-entry lifecycle, platform forwarding, registry migrations and private-cache removal |
+| `services.py` | Spectrum action registration, loaded detector selection and response data |
 | `coordinator.py` | Primary polling, sample acceptance and expiry, bounded recovery, optional maintenance, and device metadata |
 | `radiacode_ble/client.py` | HA-compatible Bleak transport, serialized commands, response framing, connection teardown, and configuration cache validation |
 | `radiacode_ble/protocol.py` | Binary framing, records, settings, spectrum decoding, and validated configuration layouts |
@@ -19,6 +20,8 @@ Radiacode is a local-polling Home Assistant custom integration. All runtime file
 | `services.yaml`, `strings.json`, `translations/en.json` | Action schema and user-facing strings |
 
 ## Lifecycle and Bluetooth
+
+The integration registers `radiacode.get_spectrum` once in `async_setup`. The handler looks up loaded Radiacode entries on each call and rejects missing or ambiguous targets before requesting a spectrum. Entry reloads leave the action registered.
 
 Setup forwards platforms without waiting for a device connection. Entities can start unavailable; coordinator polling begins when entities subscribe. This prevents an unreachable detector or proxy from delaying Home Assistant startup.
 
