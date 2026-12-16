@@ -15,9 +15,9 @@ Monitor radiation, view gamma spectra, and control your Radiacode detector from 
 
 Use Home Assistant **2026.9.4 or newer**.
 
-### HACS
+### Marketplace (HACS custom repository)
 
-1. Open HACS → three-dot menu → **Custom repositories**.
+1. Open **Settings → Marketplace** (or **HACS** on older installations). From the three-dot menu, select **Custom repositories**.
 2. Add `https://github.com/303Bryan/ha-radiacode` with category **Integration**.
 3. Find **Radiacode** and download it.
 4. Restart Home Assistant.
@@ -45,7 +45,7 @@ Use [the alarm card example](examples/alarms-card.yaml) to place **Alarms** belo
 
 ![Example gamma spectrum showing counts by energy in keV](docs/images/spectrum-dashboard.png)
 
-Install [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) through HACS. Add the YAML below as a **dashboard view**; in the full dashboard configuration, add it as an item under `views:`. Replace `sensor.radiacode_spectrum` with your detector's Spectrum entity ID.
+Install [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) through **Settings → Marketplace** (HACS). Add the YAML below as a **dashboard view**. In the full dashboard configuration, add it as an item under `views:`. Replace `sensor.radiacode_spectrum` with your detector's Spectrum entity ID.
 
 ```yaml
 type: panel
