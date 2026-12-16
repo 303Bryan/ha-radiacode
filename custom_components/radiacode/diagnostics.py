@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
@@ -54,6 +54,14 @@ def _redact_transport(status: dict[str, Any]) -> dict[str, Any]:
     return redacted
 
 
+def _redact_runtime(status: dict[str, Any]) -> dict[str, Any]:
+    """Preserve failed phase names, never backend exception text."""
+    redacted = async_redact_data(status, TO_REDACT | {"error"})
+    maintenance = redacted["maintenance"]
+    maintenance["errors"] = dict.fromkeys(maintenance["errors"], REDACTED)
+    return redacted
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
@@ -90,14 +98,14 @@ async def async_get_config_entry_diagnostics(
             "ble_connected": coordinator.is_ble_connected,
             "user_disconnected": coordinator.user_disconnected,
             "connection_count": coordinator.connection_count,
-            "last_error": coordinator.last_error,
+            "last_error": REDACTED if coordinator.last_error else None,
             "last_poll_duration": coordinator.last_poll_duration,
             "last_update_success": coordinator.last_update_success,
         },
         "sensors": sensors,
         "settings": asdict(data.settings) if data is not None else None,
         "device_health": asdict(data.diagnostics) if data is not None else None,
-        "spectrum": coordinator.spectrum_status,
-        "runtime": async_redact_data(coordinator.runtime_status, TO_REDACT),
+        "spectrum": async_redact_data(coordinator.spectrum_status, {"last_error"}),
+        "runtime": _redact_runtime(coordinator.runtime_status),
         "transport": _redact_transport(coordinator.transport_status),
     }

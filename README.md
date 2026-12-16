@@ -1,7 +1,6 @@
 # Radiacode for Home Assistant
 
 [![GitHub Release](https://img.shields.io/github/v/release/303Bryan/ha-radiacode)](https://github.com/303Bryan/ha-radiacode/releases)
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://www.hacs.xyz/docs/faq/custom_repositories/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Monitor radiation, view gamma spectra, and control your Radiacode detector from Home Assistant. Connect through a local Bluetooth adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy/).
@@ -11,11 +10,16 @@ Monitor radiation, view gamma spectra, and control your Radiacode detector from 
 - Battery, temperature, and connection status.
 - Display, sound, vibration, and alarm-threshold controls.
 
-## Installation
-
 Use Home Assistant **2026.9.4 or newer**.
 
+<!-- ha-marketplace:exclude-start -->
+## Installation
+
+[![Open Radiacode in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=303Bryan&repository=ha-radiacode&category=integration)
+
 ### Marketplace (HACS custom repository)
+
+Use the button above to open Radiacode in Marketplace, or add the repository manually.
 
 1. Open **Settings → Marketplace** (or **HACS** on older installations). From the three-dot menu, select **Custom repositories**.
 2. Add `https://github.com/303Bryan/ha-radiacode` with category **Integration**.
@@ -26,6 +30,7 @@ Use Home Assistant **2026.9.4 or newer**.
 ### Manual
 
 Copy `custom_components/radiacode/` from the [latest release](https://github.com/303Bryan/ha-radiacode/releases/latest) into Home Assistant's `config/custom_components/` directory. Restart Home Assistant, then add the integration under **Settings → Devices & Services**.
+<!-- ha-marketplace:exclude-end -->
 
 ## Using Radiacode
 
@@ -142,6 +147,8 @@ External sources supporting the current implementation, supported configurations
 
 ### Home Assistant and Bluetooth
 
+- **Integration lifecycle and privacy** — Home Assistant’s [action setup](https://contributors.home-assistant.io/core/quality-scale/action-setup/) and [diagnostics](https://contributors.home-assistant.io/core/quality-scale/diagnostics/) guides inform startup registration, target checks and redaction of diagnostic downloads.
+
 - **Home Assistant integration guidance:** [Bluetooth](https://contributors.home-assistant.io/core/integrations/bluetooth/), [config flows](https://contributors.home-assistant.io/core/integrations/config-flow/), [manifests](https://contributors.home-assistant.io/core/integrations/manifest/), [fetching data](https://contributors.home-assistant.io/core/integrations/fetching-data/), [entity properties](https://contributors.home-assistant.io/core/entities/entity-class/), and [sensor entities](https://contributors.home-assistant.io/core/entities/sensor/) — discovery, setup, coordinated polling, availability, classification, and state semantics.
 - **Home Assistant implementation references:** coordinator source for [2026.9.4](https://github.com/home-assistant/core/blob/2026.9.4/homeassistant/helpers/update_coordinator.py) and [2026.10.0](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/helpers/update_coordinator.py), [2026.10.4 storage](https://github.com/home-assistant/core/blob/2026.10.4/homeassistant/helpers/storage.py), and the [entity](https://github.com/home-assistant/core/blob/2026.10.1/homeassistant/helpers/entity_registry.py), [device](https://github.com/home-assistant/core/blob/2026.10.1/homeassistant/helpers/device_registry.py), and [base registry](https://github.com/home-assistant/core/blob/2026.10.1/homeassistant/helpers/registry.py) implementations — lifecycle, cache, and runtime-test investigations. The [Bluetooth](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/components/bluetooth/manifest.json) and [ESPHome](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/components/esphome/manifest.json) manifests record the dependency versions examined. The 2026.11.0 [Bluetooth](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/components/bluetooth/manifest.json), [USB](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/components/usb/manifest.json), and [Supervisor](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/components/hassio/manifest.json) manifests supply the additional runtime-test dependency pins. The 2026.11.0 [config-entry manager](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/config_entries.py) and [entity registry](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/helpers/entity_registry.py) define the startup ordering used by the runtime fixtures.
 - **BLE transport:** [Bleak client API](https://bleak.readthedocs.io/en/latest/api/client.html#bleak.BleakClient.write_gatt_char), [bleak-retry-connector 4.7.1](https://github.com/Bluetooth-Devices/bleak-retry-connector/blob/v4.7.1/src/bleak_retry_connector/__init__.py), [habluetooth wrappers](https://github.com/Bluetooth-Devices/habluetooth/blob/c5b7eca3a35bfb4afcb55dccded730aa77d5e9d9/src/habluetooth/wrappers.py), and [bleak-esphome scanner](https://github.com/Bluetooth-Devices/bleak-esphome/blob/b2fb6bf4cb2ea4bf52284ce8664d11e3de46fdf4/src/bleak_esphome/backend/scanner.py) — write modes, retry behavior, backend selection, and proxy discovery. [Home Assistant's connection monitor](https://www.home-assistant.io/integrations/bluetooth/#connection-monitor) supports field diagnosis. The [habluetooth 7.1.2 connected-scanner fields](https://github.com/Bluetooth-Devices/habluetooth/blob/v7.1.2/src/habluetooth/wrappers.py) and [bleak-esphome 4.0.0 client](https://github.com/Bluetooth-Devices/bleak-esphome/blob/v4.0.0/src/bleak_esphome/backend/client.py) support guarded read-only route metadata; no route-selection code is copied.
@@ -152,6 +159,8 @@ External sources supporting the current implementation, supported configurations
 - **Notification forwarding:** [2026.7.4 notification handler](https://github.com/esphome/esphome/blob/2026.7.4/esphome/components/bluetooth_proxy/bluetooth_connection.cpp#L477), [API send path](https://github.com/esphome/esphome/blob/2026.7.4/esphome/components/api/api_connection.cpp#L2149), [reviewed relay implementation](https://github.com/esphome/esphome/blob/2d56559f04d43095467c4a37c46ad5a97e471f18/esphome/components/bluetooth_connection/bluetooth_connection_hub.cpp#L360), [2026.9.0 warning implementation](https://github.com/esphome/esphome/blob/2026.9.0/esphome/components/bluetooth_connection/bluetooth_connection_hub.cpp#L360-L385), [2026.10.0 notification forwarding](https://github.com/esphome/esphome/blob/2026.10.0/esphome/components/bluetooth_connection/bluetooth_connection_hub.cpp#L360-L384), and [PR #18605](https://github.com/esphome/esphome/pull/18605) — source evidence used to investigate incomplete transfers and interpret forwarding warnings.
 
 ### Dashboards, packaging, and validation
+
+- **Home Assistant Marketplace** — the [catalog guide](https://contributors.home-assistant.io/marketplace/guides/catalog/) covers the installation link and submission process. The [repository structure reference](https://contributors.home-assistant.io/marketplace/reference/repository-structure/) describes how to omit duplicate installation instructions in Marketplace.
 
 - **Spectrum dashboard:** [dbuezas/Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) and [Home Assistant Panel views](https://www.home-assistant.io/dashboards/panel/) — spectrum chart component and full-width dashboard layout.
 - **Spectrum navigation** — Plotly’s [axis settings](https://plotly.com/javascript/reference/layout/xaxis/) and [UI revision guide](https://plotly.com/javascript/uirevision/) explain the example’s crosshairs and zoom retention during data updates.

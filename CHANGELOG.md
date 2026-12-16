@@ -19,6 +19,15 @@ New releases use [calendar versioning](docs/release-versioning.md) (`YYYY.MM.N`)
 
 ---
 
+## [2026.12.2] — 2026-12-16
+
+- **Diagnostic privacy.** Downloaded diagnostics now hide error messages that can include Bluetooth addresses and proxy names. Failed operations, timing and transfer statistics remain available. Review older downloads and raw logs before sharing them.
+- **Get spectrum.** Home Assistant now recognizes the action when the integration starts, even before a detector loads. The action selects only loaded detectors. If several are loaded, pass the Bluetooth address as before.
+
+Requires Home Assistant 2026.9.4 or newer. Update Radiacode in **Settings → Marketplace** (HACS on older installations), then restart Home Assistant. No migration is required. Measurement behavior, entity IDs and Bluetooth timing are unchanged.
+
+---
+
 ## [2026.12.1] — 2026-12-16
 
 **Requires Home Assistant 2026.9.4 or newer.** Update Radiacode in **Settings → Marketplace** (HACS on older installations), then restart Home Assistant. Existing devices, entity IDs and automations need no migration. Beta 2 users get the same runtime code.

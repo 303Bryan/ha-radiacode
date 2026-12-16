@@ -346,6 +346,86 @@ async def test_optional_completion_keeps_newer_primary_snapshot(runtime):
 
 
 @pytest.mark.asyncio
+async def test_diagnostics_hide_retry_and_maintenance_text(runtime, monkeypatch):
+    """Exercise the real retry path with synthetic device and proxy identities."""
+    from custom_components.radiacode import coordinator as module
+
+    hass, coordinator, client, _, _ = runtime
+    hass.data["radiacode"] = {coordinator._entry_id: coordinator}
+    monkeypatch.setattr(module, "_RETRY_DELAY", 0)
+    monkeypatch.setattr(
+        module.bluetooth, "async_ble_device_from_address", lambda *a, **kw: object()
+    )
+    client.get_data.side_effect = OSError("Private proxy disconnected")
+    client.connect.side_effect = TimeoutError("Private proxy timed out")
+    await coordinator.async_refresh()
+    assert coordinator.address in coordinator.last_error
+    assert "Private proxy" in coordinator.last_error
+    coordinator._last_spectrum_error = "Spectrum failed on private device"
+    coordinator._optional_errors["identity"] = "Private identity error"
+    coordinator._optional_errors["temperature"] = "Private temperature error"
+    coordinator._configuration_storage_error = True
+    original = deepcopy(coordinator.runtime_status["recent_phases"])
+    result = await async_get_config_entry_diagnostics(hass, coordinator.config_entry)
+    serialized = json.dumps(result)
+    assert coordinator.address not in serialized
+    assert "private" not in serialized.lower()
+    assert result["connection"]["last_error"] == "**REDACTED**"
+    assert result["spectrum"]["last_error"] == "**REDACTED**"
+    assert result["runtime"]["recent_phases"][-1]["error"] == "**REDACTED**"
+    assert result["runtime"]["recent_phases"][-1]["phase"] == "radiation"
+    assert result["runtime"]["maintenance"]["errors"] == {
+        "identity": "**REDACTED**", "temperature": "**REDACTED**",
+    }
+    assert result["transport"]["configuration_storage"]["error"] is True
+    assert coordinator.runtime_status["recent_phases"] == original
+    assert coordinator._optional_errors["identity"] == "Private identity error"
+    assert "Private proxy" in coordinator.last_error
+
+
+@pytest.mark.asyncio
+async def test_spectrum_action_available_before_first_entry_and_after_unload(runtime, monkeypatch):
+    from homeassistant.exceptions import ServiceValidationError
+    from custom_components import radiacode
+
+    hass, coordinator, client, _, _ = runtime
+    assert await radiacode.async_setup(hass, {})
+
+    async def read(**data):
+        return await hass.services.async_call(
+            "radiacode", "get_spectrum", data, blocking=True, return_response=True
+        )
+
+    with pytest.raises(ServiceValidationError):
+        await read()
+    hass.data["radiacode"] = {
+        coordinator._entry_id: coordinator,
+        "other": SimpleNamespace(address="11:22:33:44:55:66"),
+    }
+    loaded = [coordinator.config_entry, SimpleNamespace(entry_id="other")]
+    monkeypatch.setattr(
+        type(hass.config_entries), "async_loaded_entries",
+        lambda self, domain: loaded if domain == "radiacode" else [],
+    )
+    with pytest.raises(ServiceValidationError):
+        await read()
+    with pytest.raises(ServiceValidationError):
+        await read(address="00:00:00:00:00:00")
+    client.get_spectrum.assert_not_awaited()
+    result = await read(address=coordinator.address.lower(), accumulated=True)
+    assert result["total_counts"] == result["channel_count"] == len(result["channels"]) == 1024
+    client.get_spectrum.assert_awaited_once_with(accumulated=True)
+    loaded.pop()
+    result = await read()
+    assert result["calibration"] == {"a0": -2, "a1": 3, "a2": 0.001}
+    client.get_spectrum.assert_awaited_with(accumulated=False)
+    loaded.clear()
+    with pytest.raises(ServiceValidationError):
+        await read()
+    assert client.get_spectrum.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_downloadable_diagnostics_serialize_and_redact_sources(runtime):
     hass, coordinator, client, _, _ = runtime
     await coordinator.async_refresh()
@@ -370,6 +450,8 @@ async def test_downloadable_diagnostics_serialize_and_redact_sources(runtime):
     hass.data["radiacode"] = {coordinator._entry_id: coordinator}
     result = await async_get_config_entry_diagnostics(hass, coordinator.config_entry)
     serialized = json.dumps(result)
+    assert result["connection"]["last_error"] is None
+    assert result["spectrum"]["last_error"] is None
     assert "Actual private proxy" not in serialized
     assert "33:44:55:66:77:88" not in serialized
     assert result["transport"]["recent_spectrum_commands"][0]["connection_route_id"] == 2
