@@ -19,6 +19,21 @@ New releases use [calendar versioning](docs/release-versioning.md) (`YYYY.MM.N`)
 
 ---
 
+## [2026.12.1] — 2026-12-16
+
+**Requires Home Assistant 2026.9.4 or newer.** Update Radiacode in **Settings → Marketplace** (HACS on older installations), then restart Home Assistant. Existing devices, entity IDs and automations need no migration. Beta 2 users get the same runtime code.
+
+- **Monitoring status** brings the Bluetooth link and measurement freshness together. See when readings are live, cached or stale, which adapter or proxy is active when known, and when the last sample arrived. The link can stay connected while readings are cached.
+- **Bluetooth recovery.** Home Assistant can retry earlier when a missing detector advertises again. Repeated failures update the connection details even when the status stays the same.
+- **BLE Connected** keeps its existing ID and enabled setting on upgrade. New devices leave this optional sensor disabled. Use the **BLE Connection** switch to release the detector to the mobile app.
+- **Battery and temperature** show the age of each observation. Replayed status packets no longer replace newer battery readings or delay temperature checks.
+- **Optional units.** Enable Count rate (cpm), Dose rate (µrem/h) or Accumulated dose (µrem) in entity settings. The original readings, history and thresholds stay unchanged.
+- **Spectrum dashboards.** Copy the updated [panel](https://github.com/303Bryan/ha-radiacode/blob/v2026.12.1/examples/spectrum-panel.yaml) or [card](https://github.com/303Bryan/ha-radiacode/blob/v2026.12.1/examples/spectrum-card.yaml) YAML to add crosshairs and retain zoom during in-place Plotly updates.
+
+**Known limitations.** Incomplete Bluetooth transfers can still delay spectrum updates. Home Assistant retains the last complete spectrum while retrying. If the detector rejects direct accumulated-dose reads, the total updates from periodic detector reports while live readings continue.
+
+---
+
 ## [2026.12.1b2] — 2026-12-15
 
 - **Monitoring status** now shows the Bluetooth link, active adapter or proxy when known, connection count, last accepted measurement, measurement availability, poll duration and any current polling error together. The `ble_connected` attribute can be true while readings are cached or expired.
