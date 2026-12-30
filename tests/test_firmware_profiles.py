@@ -1,18 +1,22 @@
-"""Vendor declarations plus explicit synthetic records; never live BLE."""
+"""Synthetic firmware tests and an optional local comparison with original layouts."""
 import asyncio
 import datetime
 import hashlib
 import json
+import os
 import struct
 from pathlib import Path
 
 import pytest
 
+from test_1xx_quality import event, event_config
 from test_client import client_module, FakeBLETransport, supply_connection, _sensor_configuration_handler, _virtual_string_requests
-from test_scalar_schema import frames
+from test_dose_counter import MODERN_CONFIGURATION
+from test_scalar_schema import CONFIG, frames
 
 FIXTURES = Path(__file__).parent / "fixtures/firmware"
-CONFIGS = sorted(FIXTURES.glob("*4.15*.txt"))
+PROFILES_415 = json.loads((FIXTURES / "provenance.json").read_text())["profiles"]
+PRIVATE_DIR = os.environ.get("RADIACODE_PRIVATE_415_DIR")
 BASE = datetime.datetime(2026, 1, 1)
 BUILD = "Oct 15 2026 10:18:10"
 
@@ -27,9 +31,7 @@ def measured_record(seq=0):
     return struct.pack("<BBBi", seq, 0, 5, 0) + struct.pack("<ffHHHBBBH", 12.5, .00002, 47, 150, 60, 1, 2, 0, 64)
 
 
-@pytest.mark.parametrize("path", CONFIGS, ids=lambda p: p.stem)
-def test_all_vendor_415_layouts_and_following_records(protocol, path):
-    config = path.read_text()
+def check_415_records(protocol, config):
     schemas = protocol.parse_scalar_schemas(config)
     assert set(schemas) == {0, 1, 2, 3, 5}
     assert all(schemas.values())
@@ -60,14 +62,53 @@ def test_all_vendor_415_layouts_and_following_records(protocol, path):
         assert partial["stop_reason"] != "complete"
 
 
+@pytest.mark.parametrize("style", ["quoted", "plain", "crlf", "comments", "extra-fields"])
+def test_synthetic_415_layouts_and_following_records(protocol, synthetic_415, style):
+    config = synthetic_415
+    if style == "plain":
+        config = config.replace('" rem/h|example"', "rem/h")
+    elif style == "crlf":
+        config = config.replace("\n", "\r\n")
+    elif style == "comments":
+        config = config.replace("[[GRP_", "; test comment\n\n[[GRP_")
+    elif style == "extra-fields":
+        config = config.replace("Unit=cps", "Sensor=sample\nUnit=cps")
+    check_415_records(protocol, config)
+
+
+def test_415_profile_coverage(client_module):
+    models = {"RC-101", "RC-102", "RC-103", "RC-103G", "RC-110"}
+    assert {p.model for p in client_module.PROFILES} == models
+    assert {p["model"] for p in PROFILES_415} == models
+    assert len(PROFILES_415) == len(client_module.PROFILES) == len(models)
+
+
+@pytest.mark.skipif(PRIVATE_DIR is None, reason="Private 4.15 comparison requires RADIACODE_PRIVATE_415_DIR")
+@pytest.mark.parametrize("profile", PROFILES_415, ids=lambda p: p["model"])
+def test_private_415_configuration(protocol, synthetic_415, profile):
+    """Only read explicitly supplied originals outside the checkout. Never log them."""
+    model = profile["model"]
+    filename = model.lower().replace("-", "") + "-4.15-apple-configuration.txt"
+    source = (Path(PRIVATE_DIR) / filename).resolve()
+    if source.is_relative_to(Path(__file__).resolve().parents[1]) or not source.is_file():
+        pytest.fail(f"{model}: expected an external configuration file", pytrace=False)
+    original = source.read_text(encoding="utf-8")
+    if hashlib.sha256(original.encode("cp1251")).hexdigest() != profile["configuration_sha256"]:
+        pytest.fail(f"{model}: unexpected configuration fingerprint", pytrace=False)
+    for parse in (protocol.parse_scalar_schemas, protocol.parse_group4_format, protocol.parse_event_schema):
+        if parse(original) != parse(synthetic_415):
+            pytest.fail(f"{model}: mismatch in {parse.__name__}", pytrace=False)
+    check_415_records(protocol, original)
+
+
 @pytest.mark.parametrize("old,new", [
     ("Id=23", "Id=24"), ("CHN_MeasTime", "CHN_Unknown"),
-    ("RType=4", "RType=8"), ("Id=5\nFlgMsk", "Id=6\nFlgMsk"),
+    ("RType=4", "RType=8"), ("[[GRP_MeasData]]\nId=5", "[[GRP_MeasData]]\nId=6"),
     (' rem/h|', ' Sv/h|'), (' rem/h|', ' urem/h|'),
     ("Id=26\nDType=2", "Id=26\nDType=4"),
 ])
-def test_invalid_measurement_declarations_fail_closed(protocol, old, new):
-    config = (FIXTURES / "rc103-4.15-apple.txt").read_text()
+def test_invalid_measurement_declarations_fail_closed(protocol, synthetic_415, old, new):
+    config = synthetic_415
     assert old in config
     status = {}
     records = protocol.decode_data_buf(measured_record(), BASE, status,
@@ -77,18 +118,78 @@ def test_invalid_measurement_declarations_fail_closed(protocol, old, new):
     assert status["stop_reason"] == "unsupported_scalar_schema(group=5)"
 
 
-def test_real_414_capture_consumes_every_byte(protocol):
-    captured = json.loads((FIXTURES / "rc102-4.14-capture.json").read_text())
-    config = captured["configuration"]
-    raw = bytes.fromhex(captured["data_buf_hex"])
+def synthetic_414_configuration():
+    """Combine project test declarations under one DataStructure section."""
+    return (
+        CONFIG
+        + MODERN_CONFIGURATION.partition("[DataStructure]")[2]
+        + event_config().removeprefix("[DataStructure]")
+    )
+
+
+def synthetic_414_stream():
+    """Exercise mixed record boundaries with invented measurements and sample bytes."""
+    def samples(seq, group, count):
+        width = {2: 16, 3: 14}[group]
+        header = struct.pack("<BBBiHI", seq, 1, group, seq * 100, count, 250)
+        return header + bytes([seq]) * (count * width)
+
+    def rare(seq):
+        return struct.pack("<BBBiIfhHH", seq, 0, 3, seq * 100, 60, .0002, 4300, 8200, 0)
+
+    return b"".join((
+        event(0), samples(1, 3, 2), samples(2, 2, 5),
+        rare(3), samples(4, 2, 5), rare(5), samples(6, 2, 9),
+        struct.pack("<BBBiIH", 7, 0, 4, 700, 54321, 0),
+        struct.pack("<BBBiIffHH", 8, 0, 2, 800, 90, 15, .00003, 120, 0),
+        rare(9), samples(10, 2, 6), rare(11), samples(12, 2, 4),
+        rare(13), samples(14, 2, 4), rare(15), samples(16, 2, 11),
+    ))
+
+
+def test_synthetic_rc102_414_mixed_stream(protocol):
+    config = synthetic_414_configuration()
+    raw = synthetic_414_stream()
+    options = {
+        "scalar_schemas": protocol.parse_scalar_schemas(config),
+        "group4_format": protocol.parse_group4_format(config),
+        "event_schema": protocol.parse_event_schema(config),
+        "event_schema_required": True,
+    }
     status = {}
-    records = protocol.decode_data_buf(raw, BASE, status,
-        scalar_schemas=protocol.parse_scalar_schemas(config),
-        group4_format=protocol.parse_group4_format(config),
-        event_schema=protocol.parse_event_schema(config), event_schema_required=True)
+    records = protocol.decode_data_buf(raw, BASE, status, **options)
     assert len(raw) == 1009 and len(records) == 9
+    assert status["record_types"] == {
+        "DeviceEvent": 1, "RareData": 6, "DoseCounterData": 1, "DoseRateDB": 1,
+    }
+    assert records[3].dose_uR == 54321 and records[4].count_rate == 15
+    assert records[-1].charge_level == 82
     assert status["stop_reason"] == "complete" and status["unread_bytes"] == 0
-    assert protocol.parse_firmware_build(bytes.fromhex(captured["get_version_hex"])) == "Jul  7 2025 11:19:22"
+
+    # A short final sample block must still fail after all nine records were read.
+    partial = {}
+    assert protocol.decode_data_buf(raw[:-1], BASE, partial, **options) == records
+    assert partial["stop_reason"].startswith("incomplete_record")
+    assert partial["stop_offset"] == 820
+
+    target = "Mar  6 2025 09:10:11"
+    reply = version_reply(target, minor=14, boot="Apr 15 2023 13:22:07")
+    assert protocol.parse_firmware_version(reply) == "4.14"
+    assert protocol.parse_firmware_build(reply) == target
+
+
+def test_synthetic_rc103_414_layout_and_following_records(protocol):
+    schemas = protocol.parse_scalar_schemas(synthetic_414_configuration())
+    assert set(schemas) == {0, 1, 2, 3} and all(schemas.values())
+    assert next(f.unit for f in schemas[0].fields if f.channel_id == 4) == "R/h"
+    # Legacy group 5 skips 16 bytes. Firmware 4.15 declares a 19-byte session.
+    schedule = struct.pack("<BBBiIffHH", 254, 0, 5, -100, 60, 10, .0001, 20, 0)
+    status = {}
+    records = protocol.decode_data_buf(schedule + frames(wide=False), BASE, status,
+                                       scalar_schemas=schemas)
+    assert status["stop_reason"] == "complete" and status["unread_bytes"] == 0
+    assert len(records) == 4 and records[0].real_time_flags == 2
+    assert records[1].charge_level == 87.5 and records[-1].count_rate == 14
 
 
 def test_build_requires_complete_target_tuple(protocol):
@@ -102,9 +203,10 @@ def test_build_requires_complete_target_tuple(protocol):
     assert protocol.parse_firmware_build(version_reply(build="Jul  7 2025 11:19:22", boot=BUILD)) != BUILD
 
 
-@pytest.mark.parametrize("profile_index", range(5))
-def test_profile_matches_exact_model_and_target_build(client_module, profile_index):
-    profile = client_module.PROFILES[profile_index]
+@pytest.mark.parametrize("expected", PROFILES_415, ids=lambda p: p["model"])
+def test_profile_matches_exact_model_and_target_build(client_module, synthetic_415, expected):
+    profile = next(p for p in client_module.PROFILES if p.model == expected["model"])
+    assert vars(profile) == expected
     async def scenario():
         client = client_module.RadiaCodeBLEClient()
         client._configuration_address = "AA:BB:CC:DD:EE:FF"
@@ -118,9 +220,9 @@ def test_profile_matches_exact_model_and_target_build(client_module, profile_ind
         assert not client.configuration_retry_due
         assert client.configuration_snapshot(client._serial_number) is None
         assert client._firmware_profile["container_sha256"] == profile.container_sha256
-        config = (FIXTURES / (profile.model.lower().replace("-", "") + "-4.15-apple.txt")).read_text()
-        assert hashlib.sha256(config.encode("cp1251")).hexdigest() == profile.configuration_sha256
-        assert client_module.parse_scalar_schemas(config) == client._scalar_schemas
+        assert client_module.parse_scalar_schemas(synthetic_415) == client._scalar_schemas
+        assert client_module.parse_group4_format(synthetic_415) == client._group4_format
+        assert client_module.parse_event_schema(synthetic_415) == client._event_schema
     asyncio.run(scenario())
 
 
@@ -142,9 +244,9 @@ def test_unknown_identity_does_not_authorize_profile(client_module, serial, buil
     asyncio.run(scenario())
 
 
-def test_profile_reconnect_build_change_device_override_and_storage(client_module, monkeypatch):
+def test_profile_reconnect_build_change_device_override_and_storage(client_module, monkeypatch, synthetic_415):
     async def scenario():
-        config = (FIXTURES / "rc103-4.15-apple.txt").read_text()
+        config = synthetic_415
         normal = _sensor_configuration_handler(client_module, config, frames(True))
         build = [BUILD]
         def handler(transport, request):

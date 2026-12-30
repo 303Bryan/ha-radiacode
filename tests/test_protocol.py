@@ -1,11 +1,22 @@
 """Unit tests for the RadiaCode BLE protocol layer (pure data, no I/O)."""
 
 import datetime
+import hashlib
 import struct
+from pathlib import Path
 
 import pytest
 
 BASE_TIME = datetime.datetime(2026, 1, 1, 12, 0, 0)
+
+
+def test_installed_protocol_includes_upstream_license(protocol):
+    """Keep the complete notice beside the decoder even in component-only installs."""
+    # cdump/radiacode LICENSE at 2b217916f49f5eedddf8f0d9116fcfd3c6b8832e.
+    notice = Path(protocol.__file__).with_name("LICENSE.cdump.txt").read_text(encoding="utf-8")
+    assert hashlib.sha256(notice.encode()).hexdigest() == (
+        "c876e0d03dac87d37dee794d1e77ea4edb828513ac8b34114a55e17ccfe42fa3"
+    )
 
 
 # ── Command builder ───────────────────────────────────────────────────────────

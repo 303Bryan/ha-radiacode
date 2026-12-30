@@ -1,5 +1,20 @@
 {
   "source_repository_commit": "3a208390b146f3a0aa3caa80b6cdcd2840bce20c",
+  "source_repository_role": "Historical darkmatter2222/radiacode-firmware extraction tool and 4.14 research. Only metadata for the original configurations is retained here.",
+  "synthetic_415": {
+    "generator": "tests/conftest.py::synthetic_415",
+    "source": "Project-authored channel definitions and generated packets for the shared 4.15 format.",
+    "private_comparison": "tests/test_firmware_profiles.py::test_private_415_configuration",
+    "originals": "Five Radiacode application configurations held outside the checkout. Profile fingerprints refer to those original CP1251 inputs.",
+    "hardware_capture": false
+  },
+  "synthetic_414": {
+    "tests": "tests/test_firmware_profiles.py",
+    "configuration": "Composed from the existing scalar, counter and event test declarations.",
+    "rc102": "Generated mixed records, sample blocks and a two-tuple version reply.",
+    "rc103": "Generated schedule and narrow-flag records followed by other scalar groups.",
+    "hardware_capture": false
+  },
   "profiles": [
     {
       "model": "RC-101",
@@ -43,6 +58,7 @@
     }
   ],
   "reference": {
+    "role": "Historical extraction metadata only. The 4.14 reference configuration is no longer distributed.",
     "label": "rc103-4.14-reference",
     "container_sha256": "551b0d2d5290a017cda9395f0b5d8b339a5c8736e1b28cb95386d959d011a015",
     "container_bytes": 130132,

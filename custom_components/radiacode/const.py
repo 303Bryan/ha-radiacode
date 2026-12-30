@@ -99,6 +99,6 @@ def build_device_info(address: str, name: str) -> DeviceInfo:
         identifiers={(DOMAIN, address)},
         connections={(CONNECTION_BLUETOOTH, address)},
         name=name,
-        manufacturer="303Bryan",
+        manufacturer="Radiacode",
         model=model,
     )

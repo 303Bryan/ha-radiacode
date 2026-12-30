@@ -36,9 +36,11 @@ Cross-check **Settings → Devices & services → Bluetooth → Connections**. T
 
 ### Sensor goes unavailable periodically
 
-Check `ble_connected`, `last_sample_at` and `last_error` on [Monitoring status](usage.md#monitoring-status). If the status stays at `waiting_for_advertisement`, confirm that the detector is powered on, within range, and disconnected from the phone app. A passive-only proxy can report a signal without offering a connection. A matching connectable advertisement can prompt an early refresh. Regular polls continue if no callback arrives. The integration leaves a manually disabled BLE Connection off.
+Open [Monitoring status](usage.md#monitoring-status) under **Diagnostics** on the detector.
 
-“Waiting for a connectable Bluetooth advertisement” means Home Assistant currently has no connectable discovery result for the detector. A BLE connection establishment timeout reports elapsed time and the connection deadline. After connection, the integration verifies firmware before consuming the first live buffer.
+- **Detector connection off** — Turn on **BLE Connection** when you’re ready to reconnect. First disconnect the Radiacode mobile app.
+- **Waiting for detector signal** — Check that the detector is on, in range, and disconnected from the mobile app. If you use a proxy, enable active Bluetooth connections. A proxy that only listens can detect the signal but can’t connect.
+- **Reconnecting** — Home Assistant retries automatically. Check `ble_connected`, `last_sample_at`, and `last_error` for the connection state, last accepted reading, and latest polling error.
 
 Unavailable readings can result from dropped connections, incomplete transfers, or a device that has stopped delivering fresh measurements. Recent radiation readings remain available during a brief reconnect for up to 60 seconds (or three configured polling intervals, if longer). Diagnostics mark retained readings as cached; an independent timer expires them if fresh samples do not resume. Turning the BLE Connection switch off makes measurements unavailable immediately.
 

@@ -19,6 +19,24 @@ New releases use [calendar versioning](docs/release-versioning.md) (`YYYY.MM.N`)
 
 ---
 
+## [2026.12.3b1] — 2026-12-30
+
+This beta requires Home Assistant 2026.9.4 or newer. Install it from your Radiacode repository in **Settings → Marketplace** with beta releases enabled, then restart Home Assistant. Keep your existing detector configuration.
+
+### What changed
+
+- Setup explains Bluetooth discovery, manual entry, and when to disconnect the mobile app. Each option now includes guidance on the settings screen. Confirm Bluetooth writes remains off by default.
+- Monitoring status now shows **Detector connection off** and **Waiting for detector signal**. The values used by automations stay the same.
+- Home Assistant shows **Radiacode** as the detector manufacturer. Device IDs, entity IDs, saved options, and measurement behavior are unchanged.
+- The README explains how to confirm live readings, interpret calculated alarms, and add the dashboard examples.
+- The integration now includes Maxim Andreev’s full MIT notice for code adapted from cdump/radiacode. Public firmware tests use synthetic inputs, with separate optional comparisons against five original configurations.
+
+### What to test
+
+Check that your existing detector appears once, **Monitoring status** returns to **Live**, and your dashboard receives fresh readings. Open **Configure** to check the help text and saved values. If automatic spectrum requests are enabled, check that the spectrum acquisition time advances.
+
+---
+
 ## [2026.12.2] — 2026-12-16
 
 - **Diagnostic privacy.** Downloaded diagnostics now hide error messages that can include Bluetooth addresses and proxy names. Failed operations, timing and transfer statistics remain available. Review older downloads and raw logs before sharing them.

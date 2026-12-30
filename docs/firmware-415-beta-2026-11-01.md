@@ -28,6 +28,8 @@ After reconnect, a retained profile waits for application-version/build confirma
 
 ## Source evidence
 
+> **Current fixture note.** This report describes the November beta. The public tests now use synthetic inputs in place of the historical RC-102 capture, RC-103 reference configuration and five full 4.15 configurations. See the [optional private comparison](../CONTRIBUTING.md#optional-private-firmware-comparison) and [historical extraction metadata](../tests/fixtures/firmware/provenance.json). The installed field layout is unchanged.
+
 The offline extraction used the reviewed container decoder from [darkmatter2222/radiacode-firmware at 3a208390](https://github.com/darkmatter2222/radiacode-firmware/blob/3a208390b146f3a0aa3caa80b6cdcd2840bce20c/pipeline/rcfmt.py). It was applied to the vendor files in the supplied macOS Radiacode 1.0.17 application; all five compressed containers matched those extracted from Windows 1.16.01 byte for byte. Independent word-oriented CRC checks passed on all 39 new payload blocks and all eight RC-103 4.14 reference blocks. The decoded reference image also matched the research repository's committed flash image byte for byte.
 
 The six configuration fixtures under `tests/fixtures/firmware/` preserve the extracted declarations. `provenance.json` records source container SHA-256, original CP1251 configuration SHA-256 and the reduced record-layout SHA-256. The production module includes only the common record declaration and five model/build identities. Extraction/research tooling, flash images and device commands are not dependencies of the integration.

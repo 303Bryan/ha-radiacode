@@ -84,7 +84,7 @@ async def test_store_identity_mismatch_keeps_discovery_available(runtime):
 
 
 @pytest.mark.asyncio
-async def test_known_build_bootstrap_and_same_version_build_invalidation(runtime):
+async def test_known_build_bootstrap_and_same_version_build_invalidation(runtime, synthetic_415):
     hass, original, _, _, _ = runtime
     c = RadiaCodeCoordinator(hass, original.config_entry)
     client = RadiaCodeBLEClient()
@@ -105,8 +105,7 @@ async def test_known_build_bootstrap_and_same_version_build_invalidation(runtime
         client._read_vs.assert_awaited_once()
         assert len(client._execute.await_args_list) == 1
         # A later complete device read can be saved with this exact target build.
-        actual = (Path(__file__).parents[1] / "fixtures/firmware/rc103-4.15-apple.txt").read_text()
-        client._cache_record_configuration(actual)
+        client._cache_record_configuration(synthetic_415)
         await c._async_save_configuration()
         assert (await c._configuration_store.async_load())["firmware_build"] == "Oct 15 2026 10:18:10"
         # Same numeric version, new build: invalidate memory and the real HA Store.

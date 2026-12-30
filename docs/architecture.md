@@ -63,7 +63,7 @@ Complete, validated device configuration is authoritative. Bundled profiles appl
 
 After the mandatory stale-buffer drain, the primary poll verifies firmware before reading the first live buffer on either an initial connection or a retry. If verification fails, live reads wait for the bounded identity retry. Successful identity checks are cached only for that connection; the 60-second retry cooldown applies to failures and survives reconnects. Confirmed firmware/build changes invalidate dependent metadata. Persisted configuration requires matching device identity, firmware/build, parser version, and integrity checks. Home Assistant `Store` owns the private cache; the integration deletes it when its config entry is removed. Storage failure must not interrupt ordinary BLE polling.
 
-Diagnostics retain allowlisted configuration-source and profile labels while redacting identifiers and arbitrary names. Keep identity-bearing device captures private; commit only reviewed, sanitized fixtures with provenance. Public vendor configuration fixtures are distinct from private device captures.
+Diagnostics retain allowlisted configuration-source and profile labels while redacting identifiers and arbitrary names. Keep identity-bearing device captures private. The public firmware tests use generated examples and profile fingerprints. Full vendor configurations stay outside the checkout for the [optional private comparison](../CONTRIBUTING.md#optional-private-firmware-comparison).
 
 ## Compatibility and validation
 

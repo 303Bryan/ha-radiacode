@@ -6,3 +6,8 @@ __pycache__/
 .venv-*/
 .coverage
 htmlcov/
+
+# Keep original detector inputs out of public test archives.
+rc*-4.15-apple*.txt
+rc102-4.14-capture.json
+rc103-4.14-reference.txt

@@ -21,6 +21,18 @@ python -m pytest tests/ --ignore=tests/ha_runtime -q
 
 When changing transport, decoding, freshness, or state behavior, add focused tests for the failure being addressed. Preserve existing fixtures and distinguish synthetic input from actual captures.
 
+### Optional private firmware comparison
+
+The public suite generates synthetic 4.14 and 4.15 inputs. It checks all five 4.15 model profiles against the [recorded metadata](tests/fixtures/firmware/provenance.json). The separate private tests compare the original configurations with the generated layout and exercise the same packet decoding checks.
+
+If you have permission to use the original 4.15 text files, keep them outside the checkout. Use UTF-8 files named `rc101-4.15-apple-configuration.txt` and the corresponding names for `rc102`, `rc103`, `rc103g` and `rc110`. Run the comparison locally with the lightweight test environment.
+
+```sh
+RADIACODE_PRIVATE_415_DIR=/path/to/private/files python -m pytest -v tests/test_firmware_profiles.py -k private_415
+```
+
+With the variable unset, pytest reports five skipped comparisons. With it set, missing files, files inside the checkout, incorrect CP1251 fingerprints or mismatched layouts fail the comparison. Report private results separately. Keep originals out of commits, build artifacts and logs.
+
 ## Home Assistant runtime tests
 
 Use a separate **Python 3.14** environment for each pinned runtime. For example:

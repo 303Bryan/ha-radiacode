@@ -3,115 +3,65 @@
 [![GitHub Release](https://img.shields.io/github/v/release/303Bryan/ha-radiacode)](https://github.com/303Bryan/ha-radiacode/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Monitor radiation, view gamma spectra, and control your Radiacode detector from Home Assistant. Connect through a local Bluetooth adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy/).
+Monitor dose rate, count rate, and accumulated dose from your Radiacode detector in Home Assistant. View gamma spectra, check battery level and temperature, and adjust display, sound, vibration, and alarm settings over Bluetooth.
 
-- Dose rate, count rate, and accumulated dose with [optional cpm and rem-based sensors](docs/usage.md#alternate-units).
-- Gamma spectra with ready-to-use dashboard examples.
-- Battery, temperature, and connection status.
-- Display, sound, vibration, and alarm-threshold controls.
+## Before you start
 
-Use Home Assistant **2026.9.4 or newer**.
+- Use **Home Assistant 2026.9.4 or newer** and a **Radiacode 1XX** detector. Radiacode ZERO is currently unsupported.
+- Use a local Bluetooth adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy/) with active connections enabled.
+- Disconnect the Radiacode mobile app before setup. The detector accepts one Bluetooth connection at a time. You don’t need to pair it with your phone.
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
 
 [![Open Radiacode in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=303Bryan&repository=ha-radiacode&category=integration)
 
-### Marketplace (HACS custom repository)
+### Marketplace (custom repository)
 
 Use the button above to open Radiacode in Marketplace, or add the repository manually.
 
 1. Open **Settings → Marketplace** (or **HACS** on older installations). From the three-dot menu, select **Custom repositories**.
 2. Add `https://github.com/303Bryan/ha-radiacode` with category **Integration**.
 3. Find **Radiacode** and download it.
-4. Restart Home Assistant.
-5. Go to **Settings → Devices & Services** and configure the discovered detector. If it does not appear, select **Add Integration → Radiacode** and enter its Bluetooth address.
 
 ### Manual
 
-Copy `custom_components/radiacode/` from the [latest release](https://github.com/303Bryan/ha-radiacode/releases/latest) into Home Assistant's `config/custom_components/` directory. Restart Home Assistant, then add the integration under **Settings → Devices & Services**.
+Copy `custom_components/radiacode/` from the [latest stable release](https://github.com/303Bryan/ha-radiacode/releases/latest) into Home Assistant’s `config/custom_components/` directory.
 <!-- ha-marketplace:exclude-end -->
+
+## Connect your detector
+
+1. Restart Home Assistant after installing the integration.
+2. Turn on the detector and open **Settings → Devices & services**.
+3. Select **Configure** on the discovered detector. If it doesn’t appear, select **Add integration → Radiacode** and [enter its Bluetooth address](docs/usage.md#manual-setup).
+4. Open the detector’s **Diagnostics** section. When [**Monitoring status**](docs/usage.md#monitoring-status) shows **Live**, Home Assistant is receiving fresh dose-rate and count-rate readings.
+
+If you’re waiting for a signal, check that the mobile app has disconnected and that the detector is within range of your adapter or proxy. See [Bluetooth troubleshooting](docs/troubleshooting.md#sensor-goes-unavailable-periodically).
 
 ## Using Radiacode
 
-Dose and count readings update every five seconds by default; spectra update once per minute. Adjust these intervals through the integration's **Configure** options. Set the spectrum interval to `0` to disable automatic spectrum reads.
+- **Readings.** Home Assistant checks dose rate and count rate every 5 seconds by default. Battery level and accumulated dose can update much less often. You can also enable [additional units](docs/usage.md#alternate-units).
+- **Spectra.** Home Assistant requests a gamma spectrum every 60 seconds by default. Set **Spectrum interval** to `0` to stop automatic requests. You can still use [Get spectrum](docs/usage.md#on-demand-spectrum-action) when connected.
+- **Options.** Select **Configure** on the integration to [adjust the intervals](docs/usage.md#options). Leave **Confirm Bluetooth writes (experimental)** off unless you’re troubleshooting. Saving changes briefly interrupts monitoring.
+- **Mobile app.** Turn off the **BLE Connection** switch in Home Assistant before connecting the mobile app. Disconnect the app and turn the switch back on to resume monitoring.
 
-To connect the Radiacode mobile app, turn off the **BLE Connection** switch in Home Assistant. Turn it back on when you want Home Assistant to reconnect.
-
-Open [**Monitoring status**](docs/usage.md#monitoring-status) under Diagnostics to check the Bluetooth link, active adapter or proxy, and last accepted reading together. A connected detector can still be waiting for a new measurement. When a missing detector starts advertising again, Home Assistant can retry before the next scheduled poll.
-
-Upgrades preserve **BLE Connected** for existing automations. New devices leave this optional binary sensor disabled by default.
+For existing automations, the optional **BLE Connected** sensor keeps its ID and enabled setting. It starts disabled for new detectors. Use **Monitoring status** to check for fresh measurements.
 
 ## Alarm dashboard
 
-Use [the alarm card example](examples/alarms-card.yaml) to place **Alarms** below **Sensors**, with Accumulated Dose Alarm, Count Rate Alarm, Dose Rate Alarm, and their threshold controls. It uses built-in cards; replace the example entity IDs with your detector's IDs. See [alarm behavior and device-page grouping](docs/usage.md#alarms).
+Home Assistant calculates alarm levels from readings and the thresholds on the detector. Silencing or acknowledging an alarm on the detector can leave the Home Assistant alarm active. Missing readings or thresholds do not mean **No Alarm**. See [how alarms work](docs/usage.md#alarms).
+
+The [alarm card example](examples/alarms-card.yaml) groups each alarm with its threshold controls using built-in cards. Replace the example entity IDs with your detector’s IDs.
 
 ## Spectrum dashboard
 
 ![Example gamma spectrum showing counts by energy in keV](docs/images/spectrum-dashboard.png)
 
-Install [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) through **Settings → Marketplace** (HACS). Add the YAML below as a **dashboard view**. In the full dashboard configuration, add it as an item under `views:`. Replace `sensor.radiacode_spectrum` with your detector's Spectrum entity ID.
+1. Install [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) through **Settings → Marketplace**.
+2. Add the [full dashboard view](examples/spectrum-panel.yaml) under `views:` in your dashboard configuration, or add the [spectrum card](examples/spectrum-card.yaml) to an existing view.
+3. Replace `sensor.radiacode_spectrum` with your detector’s Spectrum entity ID.
 
-```yaml
-type: panel
-path: radiacode-spectrum
-title: RadiaCode Spectrum
-cards:
-  - type: custom:plotly-graph
-    title: Gamma Spectrum
-    refresh_interval: 60
-    raw_plotly_config: true
-    entities:
-      - entity: sensor.radiacode_spectrum
-        name: Counts
-        type: scatter
-        mode: lines
-        x: |
-          $fn ({ hass, getFromConfig }) => {
-            const sensor = hass.states[getFromConfig('.entity')];
-            if (!sensor || ['unknown', 'unavailable'].includes(sensor.state)) return [];
-            const a = sensor.attributes;
-            return (a.channels || []).map((_, ch) =>
-              a.calibration_a0 + a.calibration_a1 * ch + a.calibration_a2 * ch * ch);
-          }
-        "y": |
-          $fn ({ hass, getFromConfig }) => {
-            const sensor = hass.states[getFromConfig('.entity')];
-            if (!sensor || ['unknown', 'unavailable'].includes(sensor.state)) return [];
-            return sensor.attributes.channels || [];
-          }
-        hovertemplate: '%{x:.1f} keV<br>%{y} counts<extra></extra>'
-    layout:
-      uirevision: radiacode-spectrum
-      dragmode: zoom
-      hovermode: closest
-      height: 800
-      margin:
-        t: 30
-        b: 60
-        l: 70
-        r: 30
-      xaxis:
-        showspikes: true
-        spikemode: across
-        spikesnap: data
-        spikethickness: 1
-        type: linear
-        title:
-          text: Energy (keV)
-        autorange: true
-      yaxis:
-        showspikes: true
-        spikemode: across
-        spikesnap: data
-        spikethickness: 1
-        title:
-          text: Counts
-        rangemode: tozero
-show_icon_and_title: false
-```
-
-[Download the view YAML](examples/spectrum-panel.yaml), or use the [card-only example](examples/spectrum-card.yaml) in an existing dashboard view. Hover over the curve for crosshairs and drag a box to zoom. Update existing cards by copying the new layout into their YAML.
+Hover over the curve to see counts by energy. Drag a box to zoom. See [spectrum setup and troubleshooting](docs/usage.md#gamma-spectrum).
 
 ## Documentation and support
 
@@ -133,17 +83,17 @@ External sources supporting the current implementation, supported configurations
 
 - **Manufacturer documentation:** [100-series overview](https://www.radiacode.com/100-series?lang=en), [device manual](https://downloads.radiacode.com/EN/RC-10x_Device_Manual.pdf), and [technical specifications](https://radiacode.com/docs/en/100-series/device/tech-specs) — device operation, measurement behavior, and specifications.
 - **Measurement and display behavior:** [spectrum-channel documentation (PDF)](https://dl.radiacode.com/Radiacode_documentation_en.pdf), [Monitor mode](https://radiacode.com/docs/en/100-series/display-modes/monitor-mode), [Search mode](https://radiacode.com/docs/en/100-series/display-modes/search-mode), and [alarms](https://radiacode.com/docs/en/100-series/alarms/how-alarms-work/) — channel counts, averaging, display timing, and device alarm behavior.
-- **Software and firmware evidence:** [official downloads](https://www.radiacode.com/downloads) and [manufacturer changelog](https://radiacode.com/changelog). Research examined Android 1.66.03, Windows 1.16.00/1.16.01, and the supplied macOS application 1.0.17, including bundled manuals and firmware declarations. Download pages may now serve different builds.
+- **Software and firmware evidence:** [official downloads](https://www.radiacode.com/downloads) and [manufacturer changelog](https://radiacode.com/changelog). Research examined Android 1.66.03, Windows 1.16.00/1.16.01, and the supplied macOS application 1.0.17, including bundled manuals and firmware declarations. Download pages may now serve different builds. The integration uses a reduced record layout for known 4.15 builds. Public tests use generated data in place of the full configurations.
 - **Monitoring and display design** — Radiacode’s [iOS version history, 2.0.0](https://apps.apple.com/us/app/radiacode/id6449358533) informed Bluetooth rediscovery, status readings, alternate units and spectrum interaction. The [US Nuclear Regulatory Commission glossary](https://www.nrc.gov/education-regulatory-research/glossary/full-text) defines the sievert-to-rem conversion.
 
 ### Protocol libraries and independent research
 
-- **[cdump/radiacode](https://github.com/cdump/radiacode)** — foundational Python protocol reference: [device commands](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/radiacode.py), [Bluetooth framing](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/transports/bluetooth.py), [spectrum decoder](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/decoders/spectrum.py), [DATA_BUF decoder](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/decoders/databuf.py), and [live-data example](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/examples/webserver.py). [Issue #45](https://github.com/cdump/radiacode/issues/45) supplied additional alarm-event evidence.
+- **[cdump/radiacode](https://github.com/cdump/radiacode)** by Maxim Andreev — the integration adapts [record types](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/types.py), the [DATA_BUF decoder](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/decoders/databuf.py) and the [spectrum decoder](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/decoders/spectrum.py). The [upstream MIT notice](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/LICENSE) ships beside the decoder in `LICENSE.cdump.txt`. Other protocol references include [device commands](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/radiacode.py), [Bluetooth framing](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/transports/bluetooth.py), and [live-data example](https://github.com/cdump/radiacode/blob/2b217916f49f5eedddf8f0d9116fcfd3c6b8832e/src/radiacode/examples/webserver.py). [Issue #45](https://github.com/cdump/radiacode/issues/45) supplied additional alarm-event evidence.
 - **[mkgeiger/RadiaCode](https://github.com/mkgeiger/RadiaCode)** — Arduino/ESP32 protocol and register reference, also used for independent transport comparison.
 - **[petriska/qtradiacode](https://github.com/petriska/qtradiacode/tree/e71f13e23a01c2ba5ca6ab5167de06d88e2d741b)** and **[ckuethe/radiacode-tools](https://github.com/ckuethe/radiacode-tools)** — references for the retained serialized transport and separate acquisition tasks.
 - **[Am6er/BecqMoni decoder](https://github.com/Am6er/BecqMoni/blob/11c4235f060873b910d7e5f36275e933f21939da/BecquerelMonitor/RadiaCodeIn.cs#L1511)** and [releases](https://github.com/Am6er/BecqMoni/releases) — compressed-spectrum encoding, signed deltas, and empty-group handling.
 - **[darkmatter2222/Open-RadiaCode-Android decoder](https://github.com/darkmatter2222/Open-RadiaCode-Android/blob/2c8fd97d7f72c71dfab80e3b2b65367e1510e2c7/android_app/app/src/main/java/com/radiacode/ble/RadiacodeBleClient.kt#L433)** — independent spectrum-decoding comparison. This community project is separate from the manufacturer's Android application.
-- **[darkmatter2222/radiacode-firmware](https://github.com/darkmatter2222/radiacode-firmware)** — firmware research, particularly the reviewed [container decoder](https://github.com/darkmatter2222/radiacode-firmware/blob/3a208390b146f3a0aa3caa80b6cdcd2840bce20c/pipeline/rcfmt.py) and [RC-102/4.14 capture](https://github.com/darkmatter2222/radiacode-firmware/blob/3a208390b146f3a0aa3caa80b6cdcd2840bce20c/firmware/rc-102/hw1-fw4.14/analysis/capture.json). The [RC-102/4.14 register readout](https://github.com/darkmatter2222/radiacode-firmware/blob/6501c6bdfea8b633c6b3e66e7be28be2326a7e8c/firmware/rc-102/hw1-fw4.14/analysis/vsfr_readout.json) and [firmware analysis](https://github.com/darkmatter2222/radiacode-firmware/blob/6501c6bdfea8b633c6b3e66e7be28be2326a7e8c/firmware.md#25-capability-matrix) also support distinguishing status-only register replies from successful values; it does not establish RC-103/4.15 read support. [WeebDataHoarder/PhytonUtils](https://github.com/WeebDataHoarder/PhytonUtils) documents the container format credited by that decoder.
+- **darkmatter2222/radiacode-firmware** (source currently unavailable) — `pipeline/rcfmt.py` at `3a208390b146f3a0aa3caa80b6cdcd2840bce20c` was an offline tool for examining vendor 4.15 field declarations. The RC-102/4.14 register readout and `firmware.md` at `6501c6bdfea8b633c6b3e66e7be28be2326a7e8c` informed status-only register handling. [WeebDataHoarder/PhytonUtils](https://github.com/WeebDataHoarder/PhytonUtils) documents the container format credited by that decoder.
 
 ### Home Assistant and Bluetooth
 
