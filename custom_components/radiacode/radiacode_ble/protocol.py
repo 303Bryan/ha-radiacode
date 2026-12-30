@@ -10,8 +10,10 @@ Covers:
   - Sensor-value extractor
   - Serial-number decoder
 
-Protocol reverse-engineered from cdump/radiacode (MIT) and
-mkgeiger/RadiaCode (MIT). All framing is little-endian.
+Record types, DATA_BUF parsing and compressed spectrum decoding are adapted
+from Maxim Andreev's https://github.com/cdump/radiacode (MIT). See the
+accompanying LICENSE.cdump.txt for the full notice. mkgeiger/RadiaCode
+provided additional protocol and register references. All framing is little-endian.
 
 Wire format (request):
   [uint32_le: len(header+args)] [uint16_le: cmd_id] [0x00] [0x80+seq] [args...]

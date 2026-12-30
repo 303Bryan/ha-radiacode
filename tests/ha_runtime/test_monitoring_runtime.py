@@ -13,7 +13,7 @@ pytest.importorskip("homeassistant")
 pytest_asyncio = pytest.importorskip("pytest_asyncio")
 
 from homeassistant.components import bluetooth
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.entity_platform import EntityPlatform
 
 from custom_components.radiacode import binary_sensor, sensor
@@ -59,11 +59,19 @@ async def test_ble_connected_registry_defaults_and_upgrades(runtime, monkeypatch
         lambda entry_id: entry if entry_id == entry.entry_id else None,
     )
     registry = er.async_get(hass)
+    devices = dr.async_get(hass)
     uid = f"{c.address}-connectivity"
     disabled_by = er.RegistryEntryDisabler
     if previous != "new":
+        old_device = devices.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={("radiacode", c.address)},
+            connections={(dr.CONNECTION_BLUETOOTH, c.address)},
+            manufacturer="303Bryan",
+        )
         registry.async_get_or_create(
             "binary_sensor", "radiacode", uid, config_entry=entry,
+            device_id=old_device.id,
             suggested_object_id="custom_link",
             disabled_by=disabled_by.USER if previous == "disabled" else None,
         )
@@ -80,7 +88,10 @@ async def test_ble_connected_registry_defaults_and_upgrades(runtime, monkeypatch
         await platform.async_add_entities(created)
         entity_id = registry.async_get_entity_id("binary_sensor", "radiacode", uid)
         assert entity_id is not None
+        device = devices.async_get(registry.async_get(entity_id).device_id)
+        assert device.manufacturer == "Radiacode"
         if previous != "new":
+            assert device.id == old_device.id
             assert entity_id == "binary_sensor.custom_link"
         expected = {"new": disabled_by.INTEGRATION, "enabled": None, "disabled": disabled_by.USER}
         assert registry.async_get(entity_id).disabled_by == expected[previous]

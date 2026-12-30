@@ -31,11 +31,11 @@ Open **Monitoring status** under Diagnostics to check Bluetooth and the measurem
 
 | State for automations | Meaning |
 |---|---|
-| `disabled` | BLE Connection is turned off or the integration is stopping |
-| `waiting_for_advertisement` | HA is waiting for a connectable Bluetooth advertisement |
+| `disabled` | **Detector connection off**. The BLE Connection switch is off or the integration is stopping. |
+| `waiting_for_advertisement` | **Waiting for detector signal**. Check that the detector is in range and the mobile app has disconnected. |
 | `reconnecting` | The link is down and the integration is retrying on its normal schedule |
 | `waiting_for_measurement` | Bluetooth is connected and the first accepted pair is still pending |
-| `live` | The latest poll produced a new accepted pair |
+| `live` | **Live**. The latest check returned fresh dose-rate and count-rate readings. |
 | `cached` | Bluetooth is connected and a recent pair remains available while awaiting new data |
 | `stale` | Bluetooth is connected but the last accepted pair has expired |
 
@@ -150,7 +150,7 @@ Firmware layout selection and private configuration caching are automatic. Exact
 
 Home Assistant preserves the entity ID and enabled setting on upgrade. If nothing depends on **BLE Connected**, you can disable it in the entity settings. For new devices it starts disabled. To enable it, show disabled entities under **Settings → Devices & services → Entities**. The **BLE Connection** switch remains available for releasing the detector to the mobile app.
 
-> **Note:** Dose Rate and Count Rate update on every poll (default every 5 s, configurable). Battery, Temperature, and Accumulated Dose arrive in periodic device status records and are cached between updates. Sparse accumulated-dose records use the bounded register fallback described above. The independent Dose Counter updates much less often at background radiation levels and is cached separately. It remains Unknown on firmware without a recognized counter schema.
+> Home Assistant checks Dose Rate and Count Rate every 5 seconds by default. Battery, Temperature, and Accumulated Dose can update less often. Home Assistant keeps the last observed values between updates. See [how to check their age](#monitoring-status). The independent Dose Counter updates much less often at background radiation levels and is cached separately. It remains Unknown on firmware without a recognized counter schema.
 
 ---
 
@@ -198,31 +198,27 @@ The integration exposes the following device settings and reset controls.
 
 ## Configuration
 
-### Automatic Discovery
+### Automatic discovery
 
-If HA detects your Radiacode over Bluetooth, a notification will appear on the **Integrations** page:
+After installing the integration, restart Home Assistant. Turn on the detector and disconnect it from the mobile app. Under **Settings → Devices & services**, select **Configure** on the discovered detector and confirm.
 
-1. Go to **Settings → Devices & Services**
-2. Click **Configure** on the discovered Radiacode device
-3. Confirm to add it
+### Manual setup
 
-### Manual Setup
+If the detector doesn’t appear, open **Settings → Devices & services → Add integration** and search for **Radiacode**. Enter the detector’s Bluetooth address, for example `AA:BB:CC:DD:EE:FF`. Dashes, dots, or no separators also work. You can give the detector a name or leave the name blank to use its address.
 
-If auto-discovery doesn't trigger:
-
-1. Go to **Settings → Devices & Services → Add Integration**
-2. Search for **Radiacode**
-3. Enter the Bluetooth MAC address of your device (e.g. `AA:BB:CC:DD:EE:FF` — dashes, dots, or no separators are also accepted)
+After either setup method, open the detector’s **Diagnostics** section and look for **Live** under [Monitoring status](#monitoring-status). If you’re still waiting for a signal, [check the Bluetooth connection](troubleshooting.md#sensor-goes-unavailable-periodically).
 
 ### Options
 
-After setup, click **Configure** on the integration to adjust:
+Select **Configure** on the Radiacode integration. Saving changes reloads the integration and briefly interrupts monitoring.
 
-| Option | Default | Range | Description |
-|--------|---------|-------|-------------|
-| Poll interval | 5 s | 5–300 s | How often sensor data is read over BLE. Longer intervals reduce BT proxy load and device battery drain. |
-| Spectrum poll interval | 60 s | 0–3600 s | How often the gamma spectrum is read. 0 disables spectrum polling (the largest BLE transfer). |
-| Confirm Bluetooth writes (experimental) | Off | On / Off | Requests an acknowledgment for each command chunk. Test this only when comparing connection behavior; some proxies stall with it enabled. Changing the option reloads the integration. |
+| Option | Default | Range | When to change it |
+|---|---|---|---|
+| Reading interval (seconds) | 5 | 5–300 | Increase the time between dose-rate and count-rate checks to reduce Bluetooth traffic. |
+| Spectrum interval (seconds) | 60 | 0–3,600 | Increase the interval to request large transfers less often. Enter `0` to stop automatic requests. You can still use [Get spectrum](#on-demand-spectrum-action) when connected. |
+| Confirm Bluetooth writes (experimental) | Off | On / Off | Leave off unless troubleshooting. This asks the detector to confirm each part of a command. Turn it off if your Bluetooth proxy slows down or stops responding. |
+
+Home Assistant checks the detector’s reply in either mode. Confirming Bluetooth writes can’t recover missing parts of an incoming spectrum.
 
 ---
 

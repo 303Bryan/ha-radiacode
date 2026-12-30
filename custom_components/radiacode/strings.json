@@ -2,35 +2,44 @@
   "config": {
     "step": {
       "bluetooth_confirm": {
-        "title": "Radiacode Device Found",
-        "description": "Found Radiacode device **{name}**. Add it to Home Assistant?"
+        "title": "Radiacode detector found",
+        "description": "Add **{name}** to Home Assistant? If the Radiacode mobile app is connected, disconnect it first."
       },
       "user": {
-        "title": "Radiacode",
-        "description": "Enter the Bluetooth address of your Radiacode device. You can find it in your phone's Bluetooth settings when paired with the Radiacode app.",
+        "title": "Add a Radiacode detector",
+        "description": "Turn on your detector and disconnect it from the Radiacode mobile app. You don’t need to pair it with your phone. If Home Assistant has already found your detector, you can go back and select it under Devices & services.",
         "data": {
-          "address": "Bluetooth Address",
-          "name": "Device Name (optional)"
+          "address": "Bluetooth address",
+          "name": "Device name (optional)"
+        },
+        "data_description": {
+          "address": "Enter the detector’s Bluetooth address, for example AA:BB:CC:DD:EE:FF.",
+          "name": "Choose a name you’ll recognize in Home Assistant."
         }
       }
     },
     "abort": {
-      "already_configured": "This device is already configured."
+      "already_configured": "This detector is already set up in Home Assistant."
     },
     "error": {
-      "cannot_connect": "Failed to connect to the device. Make sure it is powered on and in range.",
-      "invalid_address": "Invalid Bluetooth address. Expected format: AA:BB:CC:DD:EE:FF."
+      "cannot_connect": "Couldn’t connect to the detector. Turn it on, move it within Bluetooth range, and disconnect the mobile app.",
+      "invalid_address": "Check the Bluetooth address. It should look like AA:BB:CC:DD:EE:FF."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Radiacode Options",
-        "description": "Adjust how often the device is polled over Bluetooth. Spectrum reads are the largest BLE transfer — set the spectrum interval to 0 to disable them. Confirming Bluetooth writes may help some connections but can slow or stall others. Leave this off unless testing your connection.",
+        "title": "Radiacode options",
+        "description": "Start with the default settings. Saving changes reloads the integration and briefly interrupts monitoring.",
         "data": {
-          "poll_interval": "Poll interval (seconds)",
-          "spectrum_interval": "Spectrum poll interval (seconds, 0 = disabled)",
+          "poll_interval": "Reading interval (seconds)",
+          "spectrum_interval": "Spectrum interval (seconds)",
           "acknowledged_writes": "Confirm Bluetooth writes (experimental)"
+        },
+        "data_description": {
+          "poll_interval": "Home Assistant checks dose rate and count rate every 5 seconds by default. Choose 5–300 seconds. Longer intervals reduce Bluetooth traffic.",
+          "spectrum_interval": "Home Assistant requests a gamma spectrum every 60 seconds by default. Choose 1–3,600 seconds, or enter 0 to stop automatic requests. You can still use the Get spectrum action.",
+          "acknowledged_writes": "Leave this off unless you’re troubleshooting. It asks the detector to confirm each part of a command. Some Bluetooth proxies slow down or stop responding when it’s on."
         }
       }
     }
@@ -40,8 +49,8 @@
       "monitoring_status": {
         "name": "Monitoring status",
         "state": {
-          "disabled": "Bluetooth disabled",
-          "waiting_for_advertisement": "Waiting for Bluetooth advertisement",
+          "disabled": "Detector connection off",
+          "waiting_for_advertisement": "Waiting for detector signal",
           "reconnecting": "Reconnecting",
           "waiting_for_measurement": "Waiting for first measurement",
           "live": "Live",
