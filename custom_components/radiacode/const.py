@@ -1,5 +1,7 @@
 """Constants for the RadiaCode integration."""
 
+import re
+
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 
 DOMAIN = "radiacode"
@@ -87,18 +89,31 @@ ALARM_STATE_L2 = "L2 Alarm"
 BINARY_SENSOR_CONNECTIVITY = "connectivity"
 
 
+def model_metadata(identity: str | None) -> dict[str, str]:
+    """Return the public model field without turning a user label into a model."""
+    # Advertisements can include both names, e.g. RadiaCode-103#RC-103-000123.
+    value = (identity or "").rpartition("#")[2].strip()
+    match = re.fullmatch(
+        r"(?:RC-|Radiacode[- ])(101|102|103G?|110)(?:-[0-9]{1,16})?",
+        value, re.IGNORECASE | re.ASCII,
+    )
+    if match:
+        return {"model": f"Radiacode {match[1].upper()}"}
+    # Omitting the field preserves a model already learned over Bluetooth.
+    return {}
+
+
 def build_device_info(address: str, name: str) -> DeviceInfo:
-    """Build a DeviceInfo dict shared by every entity on this device.
+    """Build the device metadata shared by every entity on this detector.
 
     Centralised here so that manufacturer, model, and connection data are
     defined in exactly one place.  The serial number and firmware version
     are populated later by the coordinator once the BLE link is live.
     """
-    model = name if name.startswith("RC-") else "RadiaCode"
     return DeviceInfo(
         identifiers={(DOMAIN, address)},
         connections={(CONNECTION_BLUETOOTH, address)},
         name=name,
         manufacturer="Radiacode",
-        model=model,
+        **model_metadata(name),
     )

@@ -90,6 +90,7 @@ def test_50_profile_rejects_near_matches(client_module, serial, build, minor):
         await client.get_firmware_version()
         assert client.configuration_retry_due and client._firmware_profile is None
         assert not client._spectrum_format_authoritative
+        assert client.dose_register_supported is None
     asyncio.run(scenario())
 
 
@@ -117,6 +118,7 @@ def test_50_stream_and_spectrum_on_verified_build(client_module, monkeypatch):
         config = client.transport_diagnostics["configuration"]
         assert config["source"] == "firmware_profile"
         assert config["firmware_profile"]["name"] == "RC-103-5.0-" + BUILD_50
+        assert client.dose_register_supported is False
         assert not client.configuration_retry_due
         assert client.configuration_snapshot(client._serial_number) is None
         await client.refresh_record_configuration()
@@ -138,11 +140,14 @@ def test_50_stream_and_spectrum_on_verified_build(client_module, monkeypatch):
         with pytest.raises(ValueError, match="Ambiguous spectrum"):
             await client.get_spectrum()
         await client.get_firmware_version()
+        assert client.dose_register_supported is False
         assert (await client.get_spectrum(accumulated=True)).counts == [100] * 1023 + [0]
         # A device declaration supersedes the profile. A subsequent missing
         # or malformed format must not retain the earlier authorization.
         await client.get_configuration()
         assert client._configuration_source == "device"
+        # The record layout source does not determine register support.
+        assert client.dose_register_supported is False
         assert client.spectrum_format_source == "configuration"
         assert (await client.get_spectrum()).counts == [100] * 1023 + [0]
         for declaration in ("", "SpecFormatVersion=invalid"):
@@ -331,7 +336,7 @@ def test_build_requires_complete_target_tuple(protocol):
 @pytest.mark.parametrize("expected", PROFILES_415, ids=lambda p: p["model"])
 def test_profile_matches_exact_model_and_target_build(client_module, synthetic_415, expected):
     profile = next(p for p in client_module.PROFILES if (p.model, p.version) == (expected["model"], "4.15"))
-    assert vars(profile) == expected
+    assert vars(profile) == {**expected, "dose_register_supported": None}
     async def scenario():
         client = client_module.RadiaCodeBLEClient()
         client._configuration_address = "AA:BB:CC:DD:EE:FF"
@@ -340,6 +345,7 @@ def test_profile_matches_exact_model_and_target_build(client_module, synthetic_4
             return version_reply(profile.build)
         client._execute = execute
         assert await client.get_firmware_version() == "4.15"
+        assert client.dose_register_supported is None
         assert client._configuration_loaded
         assert client._configuration_source == "firmware_profile"
         assert not client.configuration_retry_due

@@ -6,6 +6,8 @@
 
 Use Home Assistant 2026.9.4 or newer with a Radiacode 1XX detector and a local Bluetooth adapter or ESPHome proxy. Active Bluetooth connections must be enabled on the proxy. Close other Bluetooth clients before connecting; pairing through the Radiacode phone app is not required. Radiacode ZERO is not supported by this release.
 
+In **Device info**, Home Assistant shows the product name (for example, **Radiacode 103**) above **by Radiacode**. If you added the detector manually with a custom name, the model can appear after the first successful Bluetooth connection. Your chosen name stays the same.
+
 ## Sensors
 
 | Sensor | Unit | Description |
@@ -86,7 +88,9 @@ Each shows `No Alarm`, `L1 Alarm`, or `L2 Alarm`, comparing its measurement with
 
 **Freshness:** Accumulated Dose and Accumulated Dose Alarm show the last observed since-reset total. Sparse counter updates no longer cause a separate 30-minute timeout: both stay available while accepted live dose/count measurements continue. The total and its alarm are based on the last actual observation, not an integrated estimate or a continuously sampled counter. Source and actual observation age remain visible in attributes and diagnostics.
 
-A live-stream outage at the normal measurement limit (at least 60 seconds) makes both dose entities unavailable. When live readings return, a new dose record, successful register read, or confirmed dose reset is required; old counter data cannot revive itself. Brief reconnects within the live lease preserve availability. Turning BLE Connection off also requires a new observation after reconnecting. Initial startup can take tens of minutes to receive a dose record on firmware that rejects register reads. Three failed fallback reads pause that operation until reload or a confirmed firmware change. The separate non-resettable Dose Counter is never substituted. Dose Rate Alarm and Count Rate Alarm retain the live paired-sample lease.
+On the [verified Radiacode 103 firmware 5.0 build](firmware-50.md#accumulated-dose), the detector sends the total periodically. It can take tens of minutes for the first report to arrive. The total and its alarm wait for that report even if dose rate is already live. The separate Dose Counter measures a different total.
+
+If live readings stop for at least the measurement timeout (normally 60 seconds), or you turn off BLE Connection, both dose entities become unavailable. They need fresh live readings and a new dose observation to recover. A brief reconnect within the timeout preserves availability. See [troubleshooting](troubleshooting.md#accumulated-dose-or-its-alarm-becomes-unavailable) for the register status and observation age.
 
 The RC-103/4.15 firmware defaults are **0.40 / 1.20 µSv/h**, **20 / 60 cps**, and **9,999,999.99 / 9,999,999.99 µSv** for dose-rate, count-rate and accumulated-dose thresholds respectively. These are device defaults, not recommended exposure limits. The integration reads the actual settings and does not reset them during installation. The accumulated-dose input range includes those defaults.
 

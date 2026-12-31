@@ -117,6 +117,47 @@ async def test_calculated_count_and_dose_alarm_states_publish(runtime):
 
 
 @pytest.mark.asyncio
+async def test_stream_only_accumulated_dose_and_alarm_wait_for_observation(runtime):
+    from custom_components.radiacode.sensor import RadiaCodeSensor, SENSOR_DESCRIPTIONS
+
+    hass, c, client, _, _ = runtime
+    client.dose_register_supported = False
+    client.get_settings.return_value = RadiaCodeSettings(ds_alarm_level1=40, ds_alarm_level2=120)
+    sample = replace(client.get_data.return_value, dose_counter=100)
+    client.get_data.return_value = sample
+    await c.async_refresh()
+    await c._maintenance_task
+    platform = EntityPlatform(hass=hass, logger=logging.getLogger(__name__),
+        domain="sensor", platform_name="radiacode", platform=None,
+        scan_interval=timedelta(seconds=30), entity_namespace=None)
+    description = next(d for d in SENSOR_DESCRIPTIONS if d.key == "accumulated_dose")
+    total = RadiaCodeSensor(c, c.config_entry, description)
+    alarm = RadiaCodeRadiationAlarmSensor(c, c.config_entry, "accumulated_dose")
+    try:
+        for entity, name in ((total, "dose"), (alarm, "alarm")):
+            entity.entity_id = f"sensor.test_stream_{name}"
+            entity.add_to_platform_start(hass, platform, None)
+            await entity.add_to_platform_finish()
+            assert hass.states.get(entity.entity_id).state == "unavailable"
+        client.get_accumulated_dose.assert_not_awaited()
+        stamp = sample.measurement_time + timedelta(seconds=5)
+        client.get_data.return_value = replace(
+            sample, measurement_time=stamp, accumulated_dose=.6, accumulated_dose_time=stamp,
+        )
+        await c.async_refresh()
+        assert hass.states.get(total.entity_id).state == "0.6"
+        assert hass.states.get(alarm.entity_id).state == "L1 Alarm"
+        for entity in (total, alarm):
+            attrs = hass.states.get(entity.entity_id).attributes
+            assert attrs["measurement_source"] == "rare_data"
+            assert attrs["register_read_status"] == "unsupported"
+            assert attrs["register_read_failures"] == 0
+    finally:
+        for entity in (total, alarm):
+            await entity.async_remove(force_remove=True)
+
+
+@pytest.mark.asyncio
 async def test_dose_observation_never_extends_rates_and_requires_live_measurements(runtime):
     from unittest.mock import AsyncMock
     from custom_components.radiacode.sensor import RadiaCodeSensor, SENSOR_DESCRIPTIONS

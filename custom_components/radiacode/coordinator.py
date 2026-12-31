@@ -6,9 +6,8 @@ Primary poll cycle (every 5 seconds by default):
      and connect, drain stale data and verify firmware before reading live data.
   3. get_data() → fetches data_buf, decodes records.
   4. On error → disconnect and retry once (same poll cycle) before giving up.
-  5. Merge results with cached RareData values (battery, accumulated_dose appear
-     only ~once per minute in RareData records, so we must cache them across
-     poll cycles where no RareData is present).
+  5. Merge results with cached RareData values. Battery and accumulated dose
+     can arrive many minutes apart.
   6. Return the radiation snapshot to HA before starting optional maintenance.
 
 One managed background task reads settings, health, temperature and
@@ -80,6 +79,7 @@ from .const import (
     DEFAULT_POLL_INTERVAL,
     DEFAULT_SPECTRUM_INTERVAL,
     DOMAIN,
+    model_metadata,
 )
 from .radiacode_ble import RadiaCodeBLEClient, RadiaCodeInitError
 from .radiacode_ble.protocol import (
@@ -504,8 +504,18 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
         )
 
     @property
+    def _dose_register_status(self) -> str:
+        """Distinguish a known absent register from a failed optional read."""
+        if getattr(self._client, "dose_register_supported", None) is False:
+            return "unsupported"
+        if self._dose_read_failures >= _ACCUMULATED_DOSE_FAILURE_LIMIT:
+            return "paused"
+        return "enabled"
+
+    @property
     def accumulated_dose_status(self) -> dict:
         """Expose actual dose age; live traffic never renews this timestamp."""
+        register_status = self._dose_register_status
         return {
             "measurement_source": self._dose_source,
             "measurement_age_seconds": self._age(self._dose_observed),
@@ -517,7 +527,8 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
             "fresh": self.accumulated_dose_fresh,
             "register_read_failures": self._dose_read_failures,
             "register_read_failure_limit": _ACCUMULATED_DOSE_FAILURE_LIMIT,
-            "register_read_paused": self._dose_read_failures >= _ACCUMULATED_DOSE_FAILURE_LIMIT,
+            "register_read_status": register_status,
+            "register_read_paused": register_status == "paused",
         }
 
     def radiation_quality(self, key: str) -> dict:
@@ -1001,8 +1012,10 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
             now >= self._next_settings_read
             or now >= self._next_diagnostics_read
             or now >= self._next_temperature_read
-            or (self._dose_read_failures < _ACCUMULATED_DOSE_FAILURE_LIMIT
-                and now >= self._next_accumulated_dose_read)
+            or (
+                now >= self._next_accumulated_dose_read
+                and self._dose_register_status == "enabled"
+            )
             or (self._fw_version is not None and not self._sfr_attempted)
             or (
                 getattr(self._client, "configuration_retry_due", False)
@@ -1085,7 +1098,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                     self._fw_version is None or self._sfr_attempted
                 ):
                     continue
-                if phase == "accumulated_dose" and self._dose_read_failures >= _ACCUMULATED_DOSE_FAILURE_LIMIT:
+                if phase == "accumulated_dose" and self._dose_register_status != "enabled":
                     continue
                 if phase == "spectrum" and not self._automatic_spectrum_due(now):
                     continue
@@ -1355,6 +1368,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                 device.id,
                 serial_number=self._serial_number,
                 sw_version=self._fw_version,
+                **model_metadata(self._serial_number),
             )
 
     async def _fetch_register_directory(self) -> None:

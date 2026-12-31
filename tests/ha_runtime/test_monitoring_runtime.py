@@ -17,6 +17,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.entity_platform import EntityPlatform
 
 from custom_components.radiacode import binary_sensor, sensor
+from custom_components.radiacode.const import build_device_info
 from test_coordinator_runtime import runtime  # noqa: F401
 
 
@@ -43,6 +44,70 @@ async def monitoring(runtime):
     finally:
         for entity in entities.values():
             await entity.async_remove(force_remove=True)
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("RC-101", "Radiacode 101"),
+    ("RC-102-000123", "Radiacode 102"),
+    ("RadiaCode-103#RC-103-000123", "Radiacode 103"),
+    ("RadiaCode-103G#RC-103G-000123", "Radiacode 103G"),
+    ("RC-103G-000123", "Radiacode 103G"),
+    ("Radiacode-103g", "Radiacode 103G"),
+    ("Radiacode 110", "Radiacode 110"),
+])
+def test_public_model_label_keeps_device_name_and_identity(name, expected):
+    address = "AA:BB:CC:DD:EE:FF"
+    info = build_device_info(address, name)
+    fields = info.as_dict() if hasattr(info, "as_dict") else info
+    assert fields["model"] == expected
+    assert fields["manufacturer"] == "Radiacode"
+    assert fields["name"] == name
+    assert fields["identifiers"] == {("radiacode", address)}
+    assert fields["connections"] == {(dr.CONNECTION_BLUETOOTH, address)}
+
+
+@pytest.mark.parametrize("name", ["RC-103X", "RC-1030-123", "Office 103", "AA:BB:CC:DD:EE:FF"])
+def test_unrecognized_names_do_not_supply_a_model(name):
+    info = build_device_info("AA:BB:CC:DD:EE:FF", name)
+    fields = info.as_dict() if hasattr(info, "as_dict") else info
+    assert "model" not in fields
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("serial, expected", [
+    ("RC-103-000123", "Radiacode 103"),
+    ("RC-103G-000123", "Radiacode 103G"),
+    ("RC-103X-000123", "RadiaCode"),
+])
+async def test_upgrade_updates_only_known_models_in_place(runtime, monkeypatch, serial, expected):
+    hass, coordinator, client, _, _ = runtime
+    entry = coordinator.config_entry
+    monkeypatch.setattr(
+        hass.config_entries, "async_get_entry",
+        lambda entry_id: entry if entry_id == entry.entry_id else None,
+    )
+    devices = dr.async_get(hass)
+    identifiers = {("radiacode", coordinator.address)}
+    connections = {(dr.CONNECTION_BLUETOOTH, coordinator.address)}
+    before = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers=identifiers, connections=connections,
+        name="Office", manufacturer="Radiacode", model="RadiaCode",
+    )
+    devices.async_update_device(before.id, name_by_user="My detector")
+    coordinator._serial_number = None
+    client.get_serial_number.return_value = serial
+    client.get_firmware_version.return_value = "5.0"
+    await coordinator._fetch_device_identity()
+    # A second platform may register the same manually named detector later.
+    info = build_device_info(coordinator.address, "Office")
+    fields = info.as_dict() if hasattr(info, "as_dict") else info
+    device = devices.async_get_or_create(config_entry_id=entry.entry_id, **fields)
+    assert device.id == before.id
+    assert device.model == expected
+    assert device.manufacturer == "Radiacode"
+    assert device.name == "Office" and device.name_by_user == "My detector"
+    assert device.serial_number == serial and device.sw_version == "5.0"
+    assert device.identifiers == identifiers and device.connections == connections
 
 
 @pytest.mark.asyncio
