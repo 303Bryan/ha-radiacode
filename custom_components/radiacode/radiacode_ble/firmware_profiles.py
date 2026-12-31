@@ -1,7 +1,7 @@
-"""Validated record declarations for specific 1XX firmware builds.
+"""Validated record declarations and capabilities for specific 1XX builds.
 
-See docs/firmware-415-beta-2026-11-01.md and docs/firmware-50.md. These are
-record declarations only, never device settings or calibration. Selection uses
+See docs/firmware-415-beta-2026-11-01.md and docs/firmware-50.md. Profiles
+contain no device settings or calibration. Selection uses
 the existing GET_VERSION target build and serial model, never packet length.
 """
 from dataclasses import dataclass
@@ -15,6 +15,8 @@ class FirmwareProfile:
     container_sha256: str | None
     configuration_sha256: str | None
     layout_sha256: str
+    # Unknown builds and unverified registers retain bounded fallback reads.
+    dose_register_supported: bool | None = None
 
     @property
     def name(self) -> str:
@@ -70,6 +72,8 @@ PROFILES = (
         container_sha256=None,
         configuration_sha256=None,
         layout_sha256="641d64361e5ba4b9aa30df461bd70104bb0101b98ae4a9e3f96144013dc7612b",
+        # 0x8022 is absent from this build's directory and reads return status 0.
+        dose_register_supported=False,
     ),
 )
 

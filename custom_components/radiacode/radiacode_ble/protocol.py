@@ -216,7 +216,7 @@ class DoseCounterData:
 
 @dataclass
 class RareData:
-    """Periodic status snapshot (data_buf gid=3, appears ~every minute)."""
+    """Periodic status snapshot (data_buf gid=3, cadence varies)."""
     dt: datetime.datetime
     dose: float            # accumulated dose since reset, declared R or rem
     charge_level: float    # battery, 0–100 percent

@@ -127,7 +127,13 @@ Beta 2026.11.2b3 removes the separate 30-minute dose-age timeout. The longer bet
 
 A real live-stream outage or a user BLE disconnect requires a new dose observation before the counter and alarm recover. Fresh rates alone cannot revalidate an old total after that interruption. Initial startup also requires an actual dose record or successful register read/reset; on firmware that rejects dose reads this can take tens of minutes. Do not reset the detector just to refresh its availability unless you intend to clear its accumulated dose.
 
-Inspect `measurement_source`, `measurement_age_seconds`, `availability_basis`, `observation_required`, `fresh`, and `register_read_paused` on the dose entities. The existing `fresh` attribute describes usable counter state under this continuity policy; it does not mean a new counter observation arrived. `freshness_limit_seconds` is now empty because there is no separate counter-age deadline. Three failed fallback register reads still pause that operation until reload or a confirmed firmware change. Normal dose records keep updating the entities; a rejected read never implies zero dose.
+Check `measurement_age_seconds` on Accumulated Dose or its alarm to see how long ago the detector reported the total. The age can increase while `fresh` is true because live monitoring continues. When `observation_required` is true, Home Assistant is waiting for a new total.
+
+The `register_read_status` attribute describes only the optional direct read.
+
+- **unsupported** — Expected on the [verified RC-103 5.0 build](firmware-50.md#accumulated-dose). Home Assistant skips this request. Look for `measurement_source` to show `rare_data` when the detector sends its periodic report.
+- **enabled** — Home Assistant can try a direct read when no new report has arrived for 60 seconds.
+- **paused** — Three consecutive requests failed. Direct reads pause until reload or a confirmed firmware or build change. Periodic reports still update the total. A rejected request never sets it to zero.
 
 ## Measurements stop briefly after repeated reconnects
 

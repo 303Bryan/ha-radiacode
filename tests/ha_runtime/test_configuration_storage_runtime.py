@@ -130,6 +130,9 @@ async def test_rc103_upgrade_to_verified_50_build(runtime, synthetic_415):
     c._serial_number = client._serial_number = "RC-103-000123"
     client._execute.return_value = application_version("Oct 15 2026 10:18:10")
     await c._fetch_device_identity()
+    assert c.accumulated_dose_status["register_read_status"] == "enabled"
+    c._dose_read_failures = 3
+    c._optional_errors["accumulated_dose"] = "VSFR read failed: retcode=0"
     client._cache_record_configuration(synthetic_415)
     await c._async_save_configuration()
     assert (await c._configuration_store.async_load())["firmware"] == "4.15"
@@ -142,6 +145,10 @@ async def test_rc103_upgrade_to_verified_50_build(runtime, synthetic_415):
     assert client._scalar_schemas[0].fields[-1].fmt == "B"
     assert next(f.fmt for f in client._scalar_schemas[5].fields if f.channel_id == 24) == "I"
     diagnostics = await async_get_config_entry_diagnostics(hass, c.config_entry)
+    dose = diagnostics["runtime"]["accumulated_dose"]
+    assert dose["register_read_status"] == "unsupported"
+    assert not dose["register_read_paused"] and dose["register_read_failures"] == 0
+    assert "accumulated_dose" not in diagnostics["runtime"]["maintenance"]["errors"]
     cfg = diagnostics["transport"]["configuration"]
     assert "RC-103-000123" not in str(diagnostics)
     assert cfg["source"] == "firmware_profile" and cfg["event_schema"]
@@ -149,6 +156,7 @@ async def test_rc103_upgrade_to_verified_50_build(runtime, synthetic_415):
     assert cfg["firmware_profile"]["name"] == "RC-103-5.0-Dec 28 2026 10:59:07"
     client._execute.return_value = application_version("Dec 28 2026 10:59:08", major=5, minor=0)
     await c._fetch_device_identity()
+    assert c.accumulated_dose_status["register_read_status"] == "enabled"
     assert client.configuration_retry_due
     assert c.transport_status["configuration"]["firmware_profile"] is None
     assert not client._spectrum_format_authoritative

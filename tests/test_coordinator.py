@@ -690,6 +690,7 @@ def test_device_identity_uses_scoped_registry_api_with_legacy_fallback(
         )
     registry.async_update_device.assert_called_once_with(
         "scoped-device" if modern else "legacy-device", serial_number="RC-103-000123", sw_version="4.14",
+        model="Radiacode 103",
     )
 
 

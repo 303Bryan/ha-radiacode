@@ -236,6 +236,51 @@ def test_protected_reset_rejection_preserves_observation(make_coordinator, coord
     asyncio.run(scenario())
 
 
+def test_stream_only_dose_skips_register_without_suppressing_other_work(
+    make_coordinator, protocol, clock,
+):
+    async def scenario():
+        c = make_coordinator()
+        client = c._client
+        client.dose_register_supported = False
+        client.get_firmware_version.return_value = "5.0"
+        client.get_data.side_effect = None
+        try:
+            for elapsed in range(0, 201, 5):
+                clock.now = 1000 + elapsed
+                stamp = BASE + dt.timedelta(seconds=elapsed)
+                if elapsed == 100:
+                    client.is_connected = False
+                client.get_data.return_value = readings(
+                    protocol, dose_rate=.12, count_rate=3, measurement_time=stamp,
+                    measurement_type="RealTimeData", dose_counter=120.0,
+                    accumulated_dose=1.25 if elapsed == 10 else None,
+                    accumulated_dose_time=stamp if elapsed == 10 else None,
+                )
+                await refresh_and_settle(c)
+                status = c.accumulated_dose_status
+                assert status["register_read_status"] == "unsupported"
+                assert not status["register_read_paused"] and not status["register_read_failures"]
+                assert c.data.sensors.dose_counter == 120.0
+                if elapsed < 10:
+                    assert status["observation_required"] and not status["fresh"]
+                    assert c.data.sensors.accumulated_dose is None
+                else:
+                    assert status["fresh"] and status["measurement_source"] == "rare_data"
+                    assert status["measurement_age_seconds"] == elapsed - 10
+                    assert c.data.sensors.accumulated_dose == 1.25
+            client.get_accumulated_dose.assert_not_awaited()
+            assert "accumulated_dose" not in c._optional_errors
+            assert client.get_spectrum.await_count >= 3
+            assert client.get_temperature.await_count >= 3
+            # A due but unsupported register alone must not start a worker.
+            c._schedule_maintenance()
+            assert c._maintenance_task is None
+        finally:
+            await c.async_shutdown()
+    asyncio.run(scenario())
+
+
 def test_dose_read_pause_survives_reconnect_but_firmware_change_retries(make_coordinator, clock):
     async def scenario():
         c = make_coordinator(spectrum_interval=0)
@@ -244,6 +289,7 @@ def test_dose_read_pause_survives_reconnect_but_firmware_change_retries(make_coo
                 clock.now = 1000 + offset
                 await refresh_and_settle(c)
             assert c.accumulated_dose_status["register_read_paused"]
+            assert c.accumulated_dose_status["register_read_status"] == "paused"
             c._client.is_connected = False
             clock.now += 5
             await refresh_and_settle(c)
@@ -257,6 +303,7 @@ def test_dose_read_pause_survives_reconnect_but_firmware_change_retries(make_coo
             await refresh_and_settle(c)
             assert c._client.get_accumulated_dose.await_count == 4
             assert not c.accumulated_dose_status["register_read_paused"]
+            assert c.accumulated_dose_status["register_read_status"] == "enabled"
             assert c._dose_read_failures == 0
         finally:
             await c.async_shutdown()

@@ -19,6 +19,21 @@ New releases use [calendar versioning](docs/release-versioning.md) (`YYYY.MM.N`)
 
 ---
 
+## [2027.01.1b2] — 2026-12-31
+
+This beta requires Home Assistant 2026.9.4 or newer. Update Radiacode with prereleases enabled in **Settings → Marketplace**, then restart Home Assistant. Keep your existing detector configuration.
+
+### What changed
+
+- Device info now shows the public model name, such as **Radiacode 103**, above **by Radiacode**. Custom names, entity IDs and saved settings stay the same.
+- On the RC-103 running firmware 5.0 built December 28, 2026 at 10:59:07, Home Assistant skips a direct Accumulated Dose request that the detector rejects. The detector continues to report the total periodically. Other builds keep their existing register checks.
+
+### What to test
+
+Check that Monitoring status returns to **Live**, the device model is correct and the spectrum acquisition time advances. Allow time for the first Accumulated Dose report. On the verified build, `register_read_status` should show `unsupported` with zero failures. This describes only the direct request. Once the detector reports its total, `measurement_source` should show `rare_data`. Leave the accumulated dose intact during testing.
+
+---
+
 ## [2027.01.1b1] — 2026-12-31
 
 This beta requires Home Assistant 2026.9.4 or newer. After updating in **Settings → Marketplace**, restart Home Assistant and keep your existing Radiacode entry.

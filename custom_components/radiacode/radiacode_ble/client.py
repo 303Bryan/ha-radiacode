@@ -104,7 +104,12 @@ from .protocol import (
     describe_record_layout,
     parse_scalar_schemas,
 )
-from .firmware_profiles import PROFILES, RECORD_CONFIGURATION, RECORD_CONFIGURATION_50
+from .firmware_profiles import (
+    PROFILES,
+    RECORD_CONFIGURATION,
+    RECORD_CONFIGURATION_50,
+    FirmwareProfile,
+)
 
 
 class RadiaCodeInitError(Exception):
@@ -764,7 +769,7 @@ class RadiaCodeBLEClient:
         Data sources:
           - data_buf records: dose_rate (from DoseRateDB/RawData/RealTimeData),
             count_rate (from RealTimeData), accumulated_dose and battery
-            (from RareData, ~once per minute).
+            (from periodic RareData records, sometimes many minutes apart).
 
         Returns a RadiaCodeData with:
           dose_rate        – from data_buf (DoseRateDB, RawData, or RealTimeData)
@@ -903,6 +908,24 @@ class RadiaCodeBLEClient:
             self._firmware_check_pending = True
         return firmware
 
+    def _matching_firmware_profile(self) -> FirmwareProfile | None:
+        """Match the verified identity independently of the record layout source."""
+        if self._firmware_check_pending:
+            return None
+        serial = re.fullmatch(r"(RC-1\d\d[A-Z]?)-\d{1,16}", self._serial_number or "")
+        if serial is None:
+            return None
+        identity = (serial[1], self._firmware_version, self._firmware_build)
+        return next(
+            (p for p in PROFILES if (p.model, p.version, p.build) == identity), None
+        )
+
+    @property
+    def dose_register_supported(self) -> bool | None:
+        """Return known support for 0x8022, or None when unverified."""
+        profile = self._matching_firmware_profile()
+        return profile.dose_register_supported if profile is not None else None
+
     def _apply_firmware_profile(self) -> None:
         """Use a vendor layout only for an exact model/version/target-build match.
 
@@ -911,14 +934,9 @@ class RadiaCodeBLEClient:
         A complete device configuration (including unsupported declarations)
         remains authoritative. Profiles are not exported as device snapshots.
         """
-        if self._configuration_loaded or self._firmware_check_pending:
+        if self._configuration_loaded:
             return
-        serial = re.fullmatch(r"(RC-1\d\d[A-Z]?)-\d{1,16}", self._serial_number or "")
-        if serial is None:
-            return
-        profile = next((p for p in PROFILES if (
-            p.model, p.version, p.build
-        ) == (serial[1], self._firmware_version, self._firmware_build)), None)
+        profile = self._matching_firmware_profile()
         if profile is None:
             return
         # Guard the embedded declaration with the same validators as device data.
