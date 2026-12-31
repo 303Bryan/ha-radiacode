@@ -19,16 +19,140 @@ PROFILES_415 = json.loads((FIXTURES / "provenance.json").read_text())["profiles"
 PRIVATE_DIR = os.environ.get("RADIACODE_PRIVATE_415_DIR")
 BASE = datetime.datetime(2026, 1, 1)
 BUILD = "Oct 15 2026 10:18:10"
+BUILD_50 = "Dec 28 2026 10:59:07"
 
 
-def version_reply(build=BUILD, minor=15, boot="Feb  6 2023 15:49:14"):
+def version_reply(build=BUILD, minor=15, boot="Feb  6 2023 15:49:14", *, major=4):
     boot = boot.encode("ascii")
     target = build.encode("ascii") + b"\0"
-    return struct.pack("<HHB", 0, 4, len(boot)) + boot + struct.pack("<HHB", minor, 4, len(target)) + target
+    return struct.pack("<HHB", 0, 4, len(boot)) + boot + struct.pack("<HHB", minor, major, len(target)) + target
 
 
 def measured_record(seq=0):
     return struct.pack("<BBBi", seq, 0, 5, 0) + struct.pack("<ffHHHBBBH", 12.5, .00002, 47, 150, 60, 1, 2, 0, 64)
+
+
+def session_50(seq=254):
+    # Synthetic 32-bit ID with nonzero upper bytes catches the old alignment.
+    return struct.pack("<BBBiffHHHIBBH", seq, 0, 5, 0, 12.5, .00002, 47, 150, 60, 0xF1020304, 2, 0, 64)
+
+
+def test_rc103_50_mixed_records_and_boundaries(protocol, client_module):
+    layout = client_module.RECORD_CONFIGURATION_50
+    options = dict(scalar_schemas=protocol.parse_scalar_schemas(layout),
+                   group4_format=protocol.parse_group4_format(layout),
+                   event_schema=protocol.parse_event_schema(layout), event_schema_required=True)
+    assert set(options["scalar_schemas"]) == {0, 1, 2, 3, 5}
+    assert all(options["scalar_schemas"].values())
+    assert options["group4_format"] == protocol.Group4Format.DOSE_COUNTER
+    assert options["event_schema"] is not None
+    assert protocol.parse_spec_format_version(layout) == 1
+    raw = session_50() + frames() + struct.pack("<BBBiIH", 3, 0, 4, 400, 12345, 16)
+    raw += bytes([4]) + event(255)[1:]
+    status = {}
+    records = protocol.decode_data_buf(raw, BASE, status, **options)
+    assert status["stop_reason"] == "complete" and not status["unread_bytes"]
+    assert len(records) == 6 and len(records[-1].values) == 8
+    assert records[0].real_time_flags == 2
+    values = protocol.extract_sensor_values(records)
+    assert (values.battery, values.count_rate, values.temperature) == (87.5, 12.5, 25.5)
+    assert (values.dose_rate, values.accumulated_dose, values.dose_counter) == pytest.approx((.2, 1, 123.45))
+    assert len(session_50()) == 29
+    for n in range(1, 30):
+        status = {}
+        assert protocol.decode_data_buf(session_50()[:n], BASE, status, **options) == []
+        assert (status["stop_reason"] == "complete") == (n == 29)
+
+
+@pytest.mark.parametrize("dtype,rtype", [(8, 2), (2, 8), (4, 4), (1, 1)])
+def test_session_id_requires_a_verified_type_pair(protocol, client_module, dtype, rtype):
+    broken = client_module.RECORD_CONFIGURATION_50.replace(
+        "Id=24\nDType=8\nRType=8", f"Id=24\nDType={dtype}\nRType={rtype}")
+    schemas = protocol.parse_scalar_schemas(broken)
+    assert schemas[5] is None and schemas[0] is not None
+    status = {}
+    assert not protocol.decode_data_buf(session_50() + frames(), BASE, status, scalar_schemas=schemas)
+    assert status["stop_reason"] == "unsupported_scalar_schema(group=5)"
+
+
+@pytest.mark.parametrize("serial,build,minor", [
+    ("RC-103G-000123", BUILD_50, 0), ("RC-102-000123", BUILD_50, 0),
+    ("RC-103-000123", "Dec 28 2026 10:59:08", 0), ("RC-103-000123", BUILD_50, 1),
+    ("RC-103-000123", "", 0), (None, BUILD_50, 0),
+])
+def test_50_profile_rejects_near_matches(client_module, serial, build, minor):
+    async def scenario():
+        client = client_module.RadiaCodeBLEClient()
+        client._serial_number = serial
+        async def execute(*args):
+            return version_reply(build, minor, boot=BUILD_50, major=5)
+        client._execute = execute
+        await client.get_firmware_version()
+        assert client.configuration_retry_due and client._firmware_profile is None
+        assert not client._spectrum_format_authoritative
+    asyncio.run(scenario())
+
+
+def test_50_stream_and_spectrum_on_verified_build(client_module, monkeypatch):
+    """Simulate both observed message sizes and an ambiguous spectrum."""
+    async def scenario():
+        # A complete ambiguous histogram tests the declared spectrum format.
+        spectrum = struct.pack("<Ifff", 120, 0.0, 3.0, 0.0) + b"\xf5\x3f" + struct.pack("<1023I", *([100] * 1023)) + b"\x10\x00"
+        samples = struct.pack("<BBBiHI", 0, 1, 1, 0, 10, 500) + bytes(80)
+        raw = frames()[:22] + samples
+        assert len(raw) == 115
+        normal = _sensor_configuration_handler(client_module, CONFIG, raw, spectrum)
+        def handler(transport, request):
+            cmd = struct.unpack_from("<H", request, 4)[0]
+            if cmd == client_module.CMD.GET_VERSION:
+                transport.reply(request, version_reply(BUILD_50, 0, major=5))
+            else:
+                normal(transport, request)
+        client = client_module.RadiaCodeBLEClient()
+        transport = FakeBLETransport(client_module, handler)
+        device = supply_connection(monkeypatch, client_module, transport)
+        await client.connect(device)
+        client._serial_number = "RC-103-000123"
+        assert await client.get_firmware_version() == "5.0"
+        config = client.transport_diagnostics["configuration"]
+        assert config["source"] == "firmware_profile"
+        assert config["firmware_profile"]["name"] == "RC-103-5.0-" + BUILD_50
+        assert not client.configuration_retry_due
+        assert client.configuration_snapshot(client._serial_number) is None
+        await client.refresh_record_configuration()
+        for payload in (raw, raw + struct.pack("<BBBiIffHH", 1, 0, 2, 100, 80, 14, .00004, 120, 16)):
+            assert len(payload) in (115, 138)
+            normal = _sensor_configuration_handler(client_module, CONFIG, payload, spectrum)
+            data = await client.get_data()
+            assert data.count_rate == 12.5
+            assert data.data_buf_status["stop_reason"] == "complete"
+            assert data.data_buf_status["unread_bytes"] == 0
+        assert client_module.VS.CONFIGURATION not in _virtual_string_requests(client_module, transport)
+        assert (await client.get_spectrum()).counts == [100] * 1023 + [0]
+        assert client.spectrum_format_source == "firmware_profile"
+        # A reconnect cannot use the old profile for an ambiguous histogram
+        # until the application build has been verified on this link.
+        transport = FakeBLETransport(client_module, handler)
+        supply_connection(monkeypatch, client_module, transport)
+        await client.connect(device)
+        with pytest.raises(ValueError, match="Ambiguous spectrum"):
+            await client.get_spectrum()
+        await client.get_firmware_version()
+        assert (await client.get_spectrum(accumulated=True)).counts == [100] * 1023 + [0]
+        # A device declaration supersedes the profile. A subsequent missing
+        # or malformed format must not retain the earlier authorization.
+        await client.get_configuration()
+        assert client._configuration_source == "device"
+        assert client.spectrum_format_source == "configuration"
+        assert (await client.get_spectrum()).counts == [100] * 1023 + [0]
+        for declaration in ("", "SpecFormatVersion=invalid"):
+            override = CONFIG.replace("SpecFormatVersion=1", declaration)
+            normal = _sensor_configuration_handler(client_module, override, raw, spectrum)
+            await client.get_configuration()
+            with pytest.raises(ValueError, match="Ambiguous spectrum"):
+                await client.get_spectrum()
+        await client.disconnect()
+    asyncio.run(scenario())
 
 
 def check_415_records(protocol, config):
@@ -78,9 +202,10 @@ def test_synthetic_415_layouts_and_following_records(protocol, synthetic_415, st
 
 def test_415_profile_coverage(client_module):
     models = {"RC-101", "RC-102", "RC-103", "RC-103G", "RC-110"}
-    assert {p.model for p in client_module.PROFILES} == models
+    profiles = [p for p in client_module.PROFILES if p.version == "4.15"]
+    assert {p.model for p in profiles} == models
     assert {p["model"] for p in PROFILES_415} == models
-    assert len(PROFILES_415) == len(client_module.PROFILES) == len(models)
+    assert len(PROFILES_415) == len(profiles) == len(models)
 
 
 @pytest.mark.skipif(PRIVATE_DIR is None, reason="Private 4.15 comparison requires RADIACODE_PRIVATE_415_DIR")
@@ -205,7 +330,7 @@ def test_build_requires_complete_target_tuple(protocol):
 
 @pytest.mark.parametrize("expected", PROFILES_415, ids=lambda p: p["model"])
 def test_profile_matches_exact_model_and_target_build(client_module, synthetic_415, expected):
-    profile = next(p for p in client_module.PROFILES if p.model == expected["model"])
+    profile = next(p for p in client_module.PROFILES if (p.model, p.version) == (expected["model"], "4.15"))
     assert vars(profile) == expected
     async def scenario():
         client = client_module.RadiaCodeBLEClient()

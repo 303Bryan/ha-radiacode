@@ -1,6 +1,6 @@
-"""Record declarations extracted from CRC-verified vendor 1XX firmware.
+"""Validated record declarations for specific 1XX firmware builds.
 
-See docs/firmware-415-beta-2026-11-01.md for provenance and limits. These are
+See docs/firmware-415-beta-2026-11-01.md and docs/firmware-50.md. These are
 record declarations only, never device settings or calibration. Selection uses
 the existing GET_VERSION target build and serial model, never packet length.
 """
@@ -12,8 +12,8 @@ class FirmwareProfile:
     model: str
     version: str
     build: str
-    container_sha256: str
-    configuration_sha256: str
+    container_sha256: str | None
+    configuration_sha256: str | None
     layout_sha256: str
 
     @property
@@ -62,10 +62,21 @@ PROFILES = (
         configuration_sha256='60e859527f072d9c1fa563ee28579df3b3bc6e4bcb1d31824e3d0f90b0482188',
         layout_sha256='93b0d82d0e457ba7c96961d2e62d717593efd656f9d4d5166c61fae380b8d834',
     ),
+    FirmwareProfile(
+        model="RC-103",
+        version="5.0",
+        build="Dec 28 2026 10:59:07",
+        # Read directly from the detector. Only the public layout is fingerprinted.
+        container_sha256=None,
+        configuration_sha256=None,
+        layout_sha256="641d64361e5ba4b9aa30df461bd70104bb0101b98ae4a9e3f96144013dc7612b",
+    ),
 )
 
-# All five vendor builds declare these same record types, units and scales.
-RECORD_CONFIGURATION = """[DataStructure]
+
+def _records(*, live_flags: int, session_id: int) -> str:
+    """Shared declarations with two independently verified channel differences."""
+    return f"""[DataStructure]
 [[GRP_RealTimeData]]
 Id=0
 [[[CHN_CountRate]]]
@@ -98,7 +109,7 @@ DType=4
 RType=8
 [[[CHN_RealTimeFlags]]]
 Id=17
-DType=4
+DType={live_flags}
 RType=8
 [[GRP_RawData]]
 Id=1
@@ -172,8 +183,8 @@ DType=4
 RType=4
 [[[CHN_MeasSID]]]
 Id=24
-DType=2
-RType=2
+DType={session_id}
+RType={session_id}
 [[[CHN_MeasCount]]]
 Id=25
 DType=2
@@ -295,3 +306,9 @@ RType=1
 Expr=1
 P1=0.01
 """
+
+
+RECORD_CONFIGURATION = _records(live_flags=4, session_id=2)
+RECORD_CONFIGURATION_50 = "[DeviceParams]\nSpecFormatVersion=1\n" + _records(
+    live_flags=2, session_id=8
+)

@@ -14,10 +14,10 @@ from custom_components.radiacode.radiacode_ble.client import RadiaCodeBLEClient
 from test_coordinator_runtime import runtime
 
 
-def application_version(build):
+def application_version(build, *, major=4, minor=15):
     boot = b"Feb  6 2023 15:49:14"
     target = build.encode("ascii") + b"\0"
-    return struct.pack("<HHB", 0, 4, len(boot)) + boot + struct.pack("<HHB", 15, 4, len(target)) + target
+    return struct.pack("<HHB", 0, 4, len(boot)) + boot + struct.pack("<HHB", minor, major, len(target)) + target
 
 CONFIG = (Path(__file__).parents[1] / "fixtures/scalar-1xx.txt").read_text()
 
@@ -115,6 +115,78 @@ async def test_known_build_bootstrap_and_same_version_build_invalidation(runtime
         assert not client._configuration_loaded and client.configuration_retry_due
         assert not c._sfr_attempted
         assert await c._configuration_store.async_load() is None
+    finally:
+        await c.async_shutdown()
+
+
+@pytest.mark.asyncio
+async def test_rc103_upgrade_to_verified_50_build(runtime, synthetic_415):
+    """The exact RC-103 build can start without a bulk configuration transfer."""
+    from custom_components.radiacode.diagnostics import async_get_config_entry_diagnostics
+
+    hass, c, _, _, _ = runtime
+    hass.data["radiacode"] = {c._entry_id: c}
+    client = c._client = identity_client(c.address)
+    c._serial_number = client._serial_number = "RC-103-000123"
+    client._execute.return_value = application_version("Oct 15 2026 10:18:10")
+    await c._fetch_device_identity()
+    client._cache_record_configuration(synthetic_415)
+    await c._async_save_configuration()
+    assert (await c._configuration_store.async_load())["firmware"] == "4.15"
+    client._execute.return_value = application_version("Dec 28 2026 10:59:07", major=5, minor=0)
+    await c._fetch_device_identity()
+    await c._refresh_protocol_configuration()
+    assert await c._configuration_store.async_load() is None
+    assert client._execute.await_count == 2
+    assert not client.configuration_retry_due
+    assert client._scalar_schemas[0].fields[-1].fmt == "B"
+    assert next(f.fmt for f in client._scalar_schemas[5].fields if f.channel_id == 24) == "I"
+    diagnostics = await async_get_config_entry_diagnostics(hass, c.config_entry)
+    cfg = diagnostics["transport"]["configuration"]
+    assert "RC-103-000123" not in str(diagnostics)
+    assert cfg["source"] == "firmware_profile" and cfg["event_schema"]
+    assert cfg["group4_schema"] == "dose_counter"
+    assert cfg["firmware_profile"]["name"] == "RC-103-5.0-Dec 28 2026 10:59:07"
+    client._execute.return_value = application_version("Dec 28 2026 10:59:08", major=5, minor=0)
+    await c._fetch_device_identity()
+    assert client.configuration_retry_due
+    assert c.transport_status["configuration"]["firmware_profile"] is None
+    assert not client._spectrum_format_authoritative
+
+
+@pytest.mark.asyncio
+async def test_upgrade_to_unlisted_50_build_uses_its_own_configuration(runtime, synthetic_415):
+    """Synthetic builds with different flags, including a reload of the new build."""
+    hass, original, _, _, _ = runtime
+    c = RadiaCodeCoordinator(hass, original.config_entry)
+    client = c._client = identity_client(c.address)
+    client._serial_number = "RC-103-000123"
+    client._execute.return_value = application_version("Oct 15 2026 10:18:10")
+    try:
+        await c._fetch_device_identity()
+        assert client.transport_diagnostics["configuration"]["source"] == "firmware_profile"
+        client._cache_record_configuration(synthetic_415)
+        await c._async_save_configuration()
+        assert (await c._configuration_store.async_load())["firmware"] == "4.15"
+        build = "Jan  1 2027 12:00:00"
+        version = application_version(build, major=5, minor=0)
+        client._execute.return_value = version
+        await c._fetch_device_identity()
+        assert c.firmware_version == "5.0" and client.firmware_build == build
+        assert await c._configuration_store.async_load() is None
+        assert client.configuration_retry_due
+        assert not client.transport_diagnostics["configuration"]["scalar_groups"]
+        client._read_vs_locked = AsyncMock(return_value=CONFIG.encode("cp1251"))
+        await c._refresh_protocol_configuration()
+        assert client.transport_diagnostics["configuration"]["source"] == "device"
+        assert (await c._configuration_store.async_load())["firmware_build"] == build
+        c._configuration_store_loaded = False
+        c._client = identity_client(c.address)
+        c._client._execute.return_value = version
+        await c._fetch_device_identity()
+        assert c.transport_status["configuration"]["source"] == "storage"
+        assert not c._client.configuration_retry_due
+        assert c._client._scalar_schemas[0].fields[-1].fmt == "B"
     finally:
         await c.async_shutdown()
 

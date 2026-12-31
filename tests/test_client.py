@@ -1869,6 +1869,7 @@ def test_different_address_invalidates_the_record_configuration_cache(
         await client.connect(types.SimpleNamespace(address="11:22:33:44:55:66"))
         assert len(second.requests) == 4
         assert not client._configuration_loaded
+        assert not client.transport_diagnostics["recent_configuration_commands"]
         await client.refresh_record_configuration()
         assert len(second.requests) == 5
         assert _virtual_string_requests(client_module, second) == [
@@ -1944,6 +1945,15 @@ def test_incomplete_configuration_retires_link_and_backs_off_until_optional_retr
         assert len(fresh.requests) == 4
         assert _virtual_string_requests(client_module, fresh) == [client_module.VS.DATA_BUF]
         assert (await client.get_data()).count_rate == pytest.approx(12.5)
+        for _ in range(client_module._COMMAND_HISTORY_LIMIT):
+            await client.get_data()
+        info = client.transport_diagnostics
+        assert not any(s["virtual_string"] == "CONFIGURATION" for s in info["recent_commands"])
+        failed, = info["recent_configuration_commands"]
+        assert failed["error_category"] == "incomplete_response"
+        assert failed["missing_body_bytes"] == 69
+        assert "partial" not in str(failed)
+        failed.clear()  # Diagnostic consumers cannot mutate stored summaries.
         before_retry = len(fresh.requests)
         await client.refresh_record_configuration()
         assert len(fresh.requests) == before_retry
@@ -1957,6 +1967,9 @@ def test_incomplete_configuration_retires_link_and_backs_off_until_optional_retr
         await client.refresh_record_configuration()
         assert len(fresh.requests) == before_retry + 1
         assert _virtual_string_requests(client_module, fresh).count(client_module.VS.CONFIGURATION) == 1
+        assert [s["outcome"] for s in client.transport_diagnostics["recent_configuration_commands"]] == [
+            "error", "success",
+        ]
         assert not client.configuration_retry_due
         assert client.transport_diagnostics["configuration"]["group4_schema"] == (
             client_module.Group4Format.DOSE_COUNTER.value

@@ -858,7 +858,12 @@ def parse_scalar_schemas(config_text: str) -> dict[int, Optional[ScalarSchema]]:
             try:
                 for ch in group["channels"]:
                     cid, types, rtype, scale, offset, unit = known[ch["name"]]
-                    fmt = types[int(ch["DType"], 0)]
+                    dtype = int(ch["DType"], 0)
+                    # RC-103 5.0 widened the session ID from uint8 to uint32.
+                    # Both its wire and representation types must change together.
+                    if ch["name"] == "CHN_MeasSID" and dtype == 8:
+                        types, rtype = {8: "I"}, 8
+                    fmt = types[dtype]
                     if int(ch["Id"], 0) != cid or int(ch["RType"], 0) != rtype:
                         raise ValueError("Unsupported channel")
                     declared_unit = ch.get("Unit", "").strip('"').split("|", 1)[0].strip()

@@ -113,6 +113,14 @@ Device controls use the active Bluetooth link independently of radiation freshne
 
 Connection establishment has a 30-second total deadline around connector retries, followed by separately bounded cleanup when necessary. Device initialization commands and the coordinator's single retry have their own deadlines; 30 seconds is not a bound on the complete poll/recovery cycle. See the [October 9 connectivity review](connectivity-review-2026-10-09.md) for the supplied evidence and next hardware test.
 
+### After a detector firmware update
+
+Check **Monitoring status** first. **Live** confirms that fresh dose and count rates are arriving. Battery and both dose totals can take longer. A firmware or build change clears the old totals until the detector reports them again.
+
+In downloaded diagnostics, check `transport.configuration` for the new version, build and configuration source. If `loaded` is false, check `transport.recent_configuration_commands`. A positive `missing_body_bytes` means the Bluetooth transfer was incomplete. The integration discards that reply. After three unsuccessful attempts, improve the connection before reloading the Radiacode entry. Repeated reloads interrupt monitoring.
+
+If configuration is loaded, check `group4_schema`. The separate Dose Counter needs a supported counter layout and a new counter record. A working Accumulated Dose sensor alone cannot confirm either one.
+
 ## Accumulated Dose or its alarm becomes unavailable
 
 Beta 2026.11.2b3 removes the separate 30-minute dose-age timeout. The longer beta-2 capture showed valid counter observations up to 50 minutes apart while live rates remained healthy. Accumulated Dose and its calculated alarm now retain the last observed total as long as live monitoring continues. They do not estimate increases between observations.
