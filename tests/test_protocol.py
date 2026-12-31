@@ -10,6 +10,13 @@ import pytest
 BASE_TIME = datetime.datetime(2026, 1, 1, 12, 0, 0)
 
 
+def test_installed_component_includes_project_license():
+    """Keep the installed MIT notice in sync with the repository license."""
+    root = Path(__file__).resolve().parents[1]
+    installed = root / "custom_components" / "radiacode" / "LICENSE"
+    assert installed.read_bytes() == (root / "LICENSE").read_bytes()
+
+
 def test_installed_protocol_includes_upstream_license(protocol):
     """Keep the complete notice beside the decoder even in component-only installs."""
     # cdump/radiacode LICENSE at 2b217916f49f5eedddf8f0d9116fcfd3c6b8832e.

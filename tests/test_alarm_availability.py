@@ -173,6 +173,69 @@ def test_status_only_register_rejection_is_not_a_truncated_value(protocol):
         protocol.parse_vsfr_read_response(struct.pack("<I", 0), protocol.VSFR.DS_uR)
 
 
+def test_upgrade_clears_old_totals_before_next_live_sample(make_coordinator, protocol, clock):
+    async def scenario():
+        c = make_coordinator(spectrum_interval=0)
+        c._schedule_maintenance = lambda: None
+        c._client.get_firmware_version.return_value = "4.15"
+        c._client.get_data.side_effect = None
+        c._client.get_data.return_value = readings(
+            protocol, dose_rate=.12, count_rate=3, measurement_time=BASE,
+            accumulated_dose=2.1, accumulated_dose_time=BASE, dose_counter=200.5,
+        )
+        try:
+            await c.async_refresh()
+            await c._fetch_device_identity()
+            assert c.data.sensors.dose_counter == 200.5
+            assert c.accumulated_dose_fresh
+            c._client.get_firmware_version.return_value = "5.0"
+            await c._fetch_device_identity()
+            assert c.data.sensors.dose_counter is None
+            assert c.data.sensors.accumulated_dose is None
+            assert not c.accumulated_dose_fresh
+            clock.now += 5
+            c._client.get_data.return_value = readings(
+                protocol, dose_rate=.13, count_rate=4,
+                measurement_time=BASE + dt.timedelta(seconds=5),
+            )
+            await c.async_refresh()
+            assert c.measurement_available
+            assert c.data.sensors.dose_counter is None
+            assert c.data.sensors.accumulated_dose is None
+            clock.now += 5
+            c._client.get_data.return_value = readings(
+                protocol, dose_counter=200.6, accumulated_dose=2.2,
+                accumulated_dose_time=BASE + dt.timedelta(seconds=10),
+            )
+            await c.async_refresh()
+            assert c.data.sensors.dose_counter == 200.6
+            assert c.data.sensors.accumulated_dose == 2.2
+            assert c.accumulated_dose_fresh
+        finally:
+            await c.async_shutdown()
+    asyncio.run(scenario())
+
+
+def test_protected_reset_rejection_preserves_observation(make_coordinator, coordinator_module):
+    async def scenario():
+        c = make_coordinator(spectrum_interval=0)
+        c._client.get_firmware_version.return_value = "5.0"
+        c._client.get_accumulated_dose.return_value = 1.25
+        c._client.write_vsfr.return_value = False
+        try:
+            await refresh_and_settle(c)
+            observed = c._dose_observed
+            with pytest.raises(coordinator_module.UpdateFailed, match="PIN"):
+                await c.async_reset_dose()
+            c._client.write_vsfr.assert_awaited_once()
+            assert c.data.sensors.accumulated_dose == 1.25
+            assert c._dose_observed == observed
+            assert c.accumulated_dose_fresh
+        finally:
+            await c.async_shutdown()
+    asyncio.run(scenario())
+
+
 def test_dose_read_pause_survives_reconnect_but_firmware_change_retries(make_coordinator, clock):
     async def scenario():
         c = make_coordinator(spectrum_interval=0)

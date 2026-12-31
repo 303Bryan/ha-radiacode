@@ -11,6 +11,8 @@ Monitor dose rate, count rate, and accumulated dose from your Radiacode detector
 - Use a local Bluetooth adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy/) with active connections enabled.
 - Disconnect the Radiacode mobile app before setup. The detector accepts one Bluetooth connection at a time. You don’t need to pair it with your phone.
 
+**Firmware 5.0 beta** — The integration recognizes the [verified RC-103 build](docs/firmware-50.md) without downloading its full configuration over Bluetooth. Other builds use the detector’s own configuration when available. Please check [these readings after upgrading](docs/troubleshooting.md#after-a-detector-firmware-update).
+
 <!-- ha-marketplace:exclude-start -->
 ## Installation
 
@@ -73,7 +75,7 @@ Hover over the curve to see counts by energy. Drag a box to zoom. See [spectrum 
 
 ## License
 
-[MIT](LICENSE) © Bryan Fleming.
+[MIT](LICENSE) © Bryan Fleming. The integration includes the [project license](custom_components/radiacode/LICENSE) and [Maxim Andreev’s MIT notice](custom_components/radiacode/radiacode_ble/LICENSE.cdump.txt) for the adapted decoder code.
 
 ## External references
 
@@ -83,7 +85,7 @@ External sources supporting the current implementation, supported configurations
 
 - **Manufacturer documentation:** [100-series overview](https://www.radiacode.com/100-series?lang=en), [device manual](https://downloads.radiacode.com/EN/RC-10x_Device_Manual.pdf), and [technical specifications](https://radiacode.com/docs/en/100-series/device/tech-specs) — device operation, measurement behavior, and specifications.
 - **Measurement and display behavior:** [spectrum-channel documentation (PDF)](https://dl.radiacode.com/Radiacode_documentation_en.pdf), [Monitor mode](https://radiacode.com/docs/en/100-series/display-modes/monitor-mode), [Search mode](https://radiacode.com/docs/en/100-series/display-modes/search-mode), and [alarms](https://radiacode.com/docs/en/100-series/alarms/how-alarms-work/) — channel counts, averaging, display timing, and device alarm behavior.
-- **Software and firmware evidence:** [official downloads](https://www.radiacode.com/downloads) and [manufacturer changelog](https://radiacode.com/changelog). Research examined Android 1.66.03, Windows 1.16.00/1.16.01, and the supplied macOS application 1.0.17, including bundled manuals and firmware declarations. Download pages may now serve different builds. The integration uses a reduced record layout for known 4.15 builds. Public tests use generated data in place of the full configurations.
+- **Software and firmware evidence** — [official downloads](https://www.radiacode.com/downloads) and [manufacturer changelog](https://radiacode.com/changelog). Windows 1.17.01 and iOS 2.0.1 supply firmware 5.00. The changelog describes optional PIN protection for dose resets. The RC-103 itself supplied the 5.0 field definitions. Earlier research used Android 1.66.03, Windows 1.16.00/1.16.01 and macOS 1.0.17 for manuals and 4.15 firmware declarations. Download pages may now serve different builds. Public tests use generated data in place of the full configurations.
 - **Monitoring and display design** — Radiacode’s [iOS version history, 2.0.0](https://apps.apple.com/us/app/radiacode/id6449358533) informed Bluetooth rediscovery, status readings, alternate units and spectrum interaction. The [US Nuclear Regulatory Commission glossary](https://www.nrc.gov/education-regulatory-research/glossary/full-text) defines the sievert-to-rem conversion.
 
 ### Protocol libraries and independent research

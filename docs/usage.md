@@ -194,6 +194,8 @@ The integration exposes the following device settings and reset controls.
 | Reset Accumulated Dose | Clears the resettable accumulated dose; does not reset the independent Dose Counter |
 | Reset Spectrum | Clears the current spectrum accumulation |
 
+Firmware 5.0 offers optional PIN protection for accumulated dose resets. If the detector rejects a reset, Home Assistant leaves the last observed total in place. For a protected reset, disconnect Home Assistant using **BLE Connection**, use the Radiacode app, then close the app and turn **BLE Connection** back on. Home Assistant never asks for or stores the PIN.
+
 ---
 
 ## Configuration

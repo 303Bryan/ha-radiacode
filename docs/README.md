@@ -20,6 +20,7 @@ These reports describe specific builds and captures. A statement that acceptance
 
 | Date | Report |
 | --- | --- |
+| 2026-12-31 | [RC-103 firmware 5.0 verification and beta checks](firmware-50.md) |
 | 2026-11-06 | [Spectrum transfers and connected-route beta: 2026.11.2b4](spectrum-route-beta4-2026-11-06.md) |
 | 2026-11-06 | [Sparse dose and automatic spectrum recovery: 2026.11.2b3](dose-spectrum-beta3-2026-11-06.md) |
 | 2026-11-02 | [Dose and reconnect recovery: 2026.11.2b2](alarm-recovery-beta2-2026-11-02.md) |

@@ -1208,7 +1208,8 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                 sensors=replace(
                     self.data.sensors, temperature=self._last_temperature,
                     battery=self._last_battery,
-                    accumulated_dose=self._last_accumulated_dose
+                    accumulated_dose=self._last_accumulated_dose,
+                    dose_counter=self._last_dose_counter,
                 ),
                 settings=self._last_settings,
                 diagnostics=self._last_diagnostics,
@@ -1304,6 +1305,11 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
                 self._battery_observed = None
                 self._last_temperature = None
                 self._temperature_observed = None
+                # The next firmware may use a different dose-counter record.
+                # Neither total can carry over without a new observation.
+                self._last_accumulated_dose = None
+                self._last_dose_counter = None
+                self._rare_record_time = None
                 self._dose_observed = None
                 self._dose_source = None
                 self._next_accumulated_dose_read = 0.0
@@ -1587,6 +1593,11 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeCoordinatorData]):
             raise UpdateFailed(f"Failed to reset accumulated dose: {err}") from err
 
         if not ok:
+            if self._fw_version == "5.0":
+                raise UpdateFailed(
+                    "Detector rejected the accumulated dose reset. "
+                    "If PIN protection is enabled, reset the dose in the Radiacode app."
+                )
             raise UpdateFailed("Device rejected the accumulated dose reset")
 
         self._last_accumulated_dose = 0.0

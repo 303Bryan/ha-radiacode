@@ -104,7 +104,7 @@ from .protocol import (
     describe_record_layout,
     parse_scalar_schemas,
 )
-from .firmware_profiles import PROFILES, RECORD_CONFIGURATION
+from .firmware_profiles import PROFILES, RECORD_CONFIGURATION, RECORD_CONFIGURATION_50
 
 
 class RadiaCodeInitError(Exception):
@@ -194,6 +194,9 @@ class RadiaCodeBLEClient:
         self._command_stats: Optional[dict] = None
         self._command_history: deque[dict] = deque(maxlen=_COMMAND_HISTORY_LIMIT)
         self._spectrum_command_history: deque[dict] = deque(maxlen=_COMMAND_HISTORY_LIMIT)
+        # Primary polling can overwrite the entire command history between
+        # configuration attempts. Keep only transfer metadata for this build.
+        self._configuration_command_history: deque[dict] = deque(maxlen=_CONFIGURATION_MAX_ATTEMPTS)
         self._transport_metadata: dict = {}
         self._route_ids: dict[str, int] = {}
         self._next_route_id = 0
@@ -309,6 +312,7 @@ class RadiaCodeBLEClient:
 
         address = ble_device.address.upper()
         if self._configuration_address != address:
+            self._configuration_command_history.clear()
             self._serial_number = None
             self._firmware_build = None
             self._firmware_profile = None
@@ -698,6 +702,7 @@ class RadiaCodeBLEClient:
             "initialization_steps": [dict(step) for step in self._initialization_steps],
             "recent_commands": deepcopy(list(self._command_history)),
             "recent_spectrum_commands": deepcopy(list(self._spectrum_command_history)),
+            "recent_configuration_commands": deepcopy(list(self._configuration_command_history)),
             "spectrum_format_source": self._spectrum_format_source,
             "configuration": {
                 "loaded": self._configuration_loaded,
@@ -870,6 +875,7 @@ class RadiaCodeBLEClient:
             firmware != self._firmware_version or build != self._firmware_build
         ):
             _LOGGER.debug("Firmware version/build changed; invalidating protocol metadata")
+            self._configuration_command_history.clear()
             self._configuration_loaded = False
             self._configuration_text = None
             self._configuration_source = None
@@ -916,15 +922,23 @@ class RadiaCodeBLEClient:
         if profile is None:
             return
         # Guard the embedded declaration with the same validators as device data.
-        schemas = parse_scalar_schemas(RECORD_CONFIGURATION)
+        layout = next((
+            candidate for candidate in (RECORD_CONFIGURATION, RECORD_CONFIGURATION_50)
+            if hashlib.sha256(candidate.encode("utf-8")).hexdigest() == profile.layout_sha256
+        ), None)
+        if layout is None:
+            return
+        schemas = parse_scalar_schemas(layout)
         if (
-            hashlib.sha256(RECORD_CONFIGURATION.encode("utf-8")).hexdigest() != profile.layout_sha256
-            or not all(schemas.get(gid) is not None for gid in (0, 1, 2, 3, 5))
-            or parse_group4_format(RECORD_CONFIGURATION) is None
-            or parse_event_schema(RECORD_CONFIGURATION) is None
+            not all(schemas.get(gid) is not None for gid in (0, 1, 2, 3, 5))
+            or parse_group4_format(layout) is None
+            or parse_event_schema(layout) is None
         ):
             return
-        self._cache_record_configuration(RECORD_CONFIGURATION)
+        self._cache_record_configuration(layout)
+        if "SpecFormatVersion=" in layout:
+            self._apply_spectrum_configuration(layout.encode("cp1251"))
+            self._spectrum_format_source = "firmware_profile"
         self._configuration_source = "firmware_profile"
         self._firmware_profile = {
             "name": profile.name,
@@ -948,6 +962,7 @@ class RadiaCodeBLEClient:
             raw = await self._read_vs_locked(VS.CONFIGURATION)
             config = raw.decode("cp1251", errors="replace")
             self._cache_record_configuration(config)
+            self._update_declared_spectrum_format(raw, config)
             return config
 
     @property
@@ -969,6 +984,12 @@ class RadiaCodeBLEClient:
 
     def _cache_record_configuration(self, config: str) -> None:
         """Unknown complete schemas remain unknown; do not infer from payloads."""
+        if self._spectrum_format_authoritative:
+            # A fresh declaration supersedes both stored and bundled evidence,
+            # even if it omits or contradicts the earlier spectrum format.
+            self._spectrum_format_authoritative = False
+            self._spectrum_format_loaded = False
+            self._spectrum_format_source = None
         self._scalar_schemas = parse_scalar_schemas(config)
         self._configuration_text = config if len(config) <= 65536 else None
         self._configuration_source = "device"
@@ -1068,6 +1089,10 @@ class RadiaCodeBLEClient:
             raise
         config = raw.decode("cp1251", errors="replace")
         self._cache_record_configuration(config)
+        self._update_declared_spectrum_format(raw, config)
+
+    def _update_declared_spectrum_format(self, raw: bytes, config: str) -> None:
+        """Apply explicit and automatic configuration reads consistently."""
         # Do not replace an observed spectrum encoding with a missing default.
         if not self._spectrum_format_loaded or any(
             line.partition("=")[0].strip() == "SpecFormatVersion"
@@ -1142,6 +1167,7 @@ class RadiaCodeBLEClient:
                 if not (
                     str(err).startswith("Ambiguous spectrum encoding")
                     and self._spectrum_format_authoritative
+                    and (self._spectrum_format_source != "firmware_profile" or self._record_schema_usable)
                 ):
                     self._record_payload_error(err, raw)
                     raise
@@ -1474,6 +1500,8 @@ class RadiaCodeBLEClient:
             self._command_history.append(stats)
             if target in ("SPECTRUM", "SPEC_ACCUM"):
                 self._spectrum_command_history.append(stats)
+            elif target == "CONFIGURATION":
+                self._configuration_command_history.append(stats)
             self._command_stats = None
             _LOGGER.debug("BLE command summary %s", stats)
 

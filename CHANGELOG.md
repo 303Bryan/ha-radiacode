@@ -19,6 +19,25 @@ New releases use [calendar versioning](docs/release-versioning.md) (`YYYY.MM.N`)
 
 ---
 
+## [2027.01.1b1] — 2026-12-31
+
+This beta requires Home Assistant 2026.9.4 or newer. After updating in **Settings → Marketplace**, restart Home Assistant and keep your existing Radiacode entry.
+
+### Firmware upgrades
+
+- Recognize the RC-103 running firmware 5.0 built December 28, 2026 at 10:59:07. The integration uses the verified layout immediately after identifying the detector. This avoids a large Bluetooth configuration download on that build.
+- Decode the shorter live flags and wider measurement session ID. Other builds can supply their own supported declarations. The five existing 4.15 profiles are unchanged.
+- Clear the old Dose Counter and Accumulated Dose when the detector reports a new firmware version or build. Each reading returns when the detector reports a new value.
+- If a detector on firmware 5.0 rejects an accumulated dose reset, Home Assistant now explains how to handle PIN protection. The integration never requests or stores a PIN.
+- Keep the last three configuration transfer summaries in diagnostics so a missing Bluetooth packet can be distinguished from an unsupported record layout.
+- Include Bryan Fleming’s MIT license in Marketplace and manual installations alongside Maxim Andreev’s existing notice for the decoder.
+
+### What to test
+
+Check that Monitoring status returns to Live, the dose and count rates update together, and the spectrum acquisition time advances. Give the detector time to send its slower battery and dose records. Check the two dose sensors separately. Leave the accumulated dose intact during routine testing.
+
+---
+
 ## [2026.12.3b1] — 2026-12-30
 
 This beta requires Home Assistant 2026.9.4 or newer. Install it from your Radiacode repository in **Settings → Marketplace** with beta releases enabled, then restart Home Assistant. Keep your existing detector configuration.
