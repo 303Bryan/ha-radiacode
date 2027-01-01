@@ -19,6 +19,31 @@ New releases use [calendar versioning](docs/release-versioning.md) (`YYYY.MM.N`)
 
 ---
 
+## [2027.01.1] — 2027-01-01
+
+Radiacode 2027.01.1 adds support for **firmware 5.0**. Profiles for earlier firmware versions remain unchanged. Compatibility verified on a **Radiacode 103**. Firmware 5.0 is expected to work on other Radiacode 100-series models. If you encounter a problem, please [report it on GitHub](https://github.com/303Bryan/ha-radiacode/issues/new/choose) and include your detector model and firmware version.
+
+### How to update
+
+Requires **Home Assistant 2026.9.4 or newer**. Update **Radiacode** in **Settings → Marketplace** (HACS on older installations), then restart Home Assistant. Keep your existing detector entry. Your custom name, entity IDs, and saved options carry over.
+
+### What changed since 2026.12.2
+
+- **Accumulated Dose** uses periodic reports on the verified 5.0 build. Home Assistant skips a direct request that this build rejects. Other builds keep their existing checks.
+- **After a detector firmware change**, Home Assistant waits for fresh Accumulated Dose and Dose Counter readings before displaying them. The integration leaves both totals on the detector intact.
+- **Device info** now shows the public model name, such as **Radiacode 103**, with **by Radiacode** underneath.
+- **Setup and settings** explain discovery, manual entry, and each option. **Monitoring status** has clearer labels. The values used by automations stay the same.
+- **Diagnostics** include summaries of up to three recent configuration transfers to help identify incomplete downloads.
+- **Installation packages** include the project’s MIT license and Maxim Andreev’s MIT notice for the adapted decoder.
+
+### After restarting
+
+Check that **Monitoring status** returns to **Live** and that Dose Rate and Count Rate are updating. Battery and Accumulated Dose can take tens of minutes to appear. If automatic spectrum updates are enabled, check that `acquired_at` advances on the Spectrum sensor. Home Assistant keeps the last complete spectrum while retrying an interrupted transfer.
+
+Don’t reset accumulated dose to refresh the reading. For a PIN-protected reset, turn off **BLE Connection**, use the Radiacode app, then disconnect the app and turn **BLE Connection** back on. Home Assistant never asks for or stores your PIN.
+
+---
+
 ## [2027.01.1b2] — 2026-12-31
 
 This beta requires Home Assistant 2026.9.4 or newer. Update Radiacode with prereleases enabled in **Settings → Marketplace**, then restart Home Assistant. Keep your existing detector configuration.
